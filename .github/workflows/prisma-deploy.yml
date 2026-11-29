@@ -11,7 +11,6 @@ concurrency:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   deploy:
@@ -33,22 +32,29 @@ jobs:
             app: jae-tools-ap-southeast-1
     runs-on: ubuntu-latest
     steps:
-      - name: Honeycomb Buildevents
-        if: ${{ env.HONEYCOMB_API_KEY != '' }}
-        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # v4.0.0
+      - name: Check Honeycomb configuration
+        id: honeycomb
         env:
           HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+        run: |
+          if [ -n "$HONEYCOMB_API_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Honeycomb Buildevents
+        if: ${{ steps.honeycomb.outputs.enabled == 'true' }}
+        continue-on-error: true
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # v4.0.0
         with:
-          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          apikey: ${{ secrets.HONEYCOMB_API_KEY }}
           dataset: gha-builds
           status: ${{ job.status }}
           matrix-key: ${{ matrix.region }}
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 24
           cache: npm
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - name: Quality checks and build for ${{ matrix.region }}
         env:
           PRISMA_REGION: ${{ matrix.region }}
