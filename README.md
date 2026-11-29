@@ -3,7 +3,8 @@
 </p>
 
 <p align="center">
-<a href="https://cg5l6gtazzu04lvpkz4ycr8t.fra.prisma.build"><img src="https://img.shields.io/website?url=https%3A%2F%2Ftools.justanother.engineer&label=website" alt="Website"></a>
+<a href="https://tools.justanother.engineer"><img src="https://img.shields.io/website?url=https%3A%2F%2Ftools.justanother.engineer&label=website" alt="Website"></a>
+<a href="https://github.com/jae-labs/tools/actions/workflows/ci.yml"><img src="https://github.com/jae-labs/tools/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 <a href="https://github.com/jae-labs/tools/actions/workflows/prisma-deploy.yml"><img src="https://github.com/jae-labs/tools/actions/workflows/prisma-deploy.yml/badge.svg" alt="Deploy"></a>
 <a href="https://github.com/jae-labs/tools/issues"><img src="https://img.shields.io/github/issues/jae-labs/tools" alt="GitHub issues"></a>
 <a href="https://github.com/jae-labs/tools/stargazers"><img src="https://img.shields.io/github/stars/jae-labs/tools" alt="GitHub stars"></a>
@@ -99,7 +100,7 @@ module.ts                           Prisma Composer root module
 service.ts                          Prisma Compute service definition
 prisma.config.ts                    Prisma CLI and target configuration
 public/                             static assets
-.github/workflows/ci.yml            Pull request quality checks
+.github/workflows/ci.yml            Quality checks on main pushes and pull requests
 .github/workflows/prisma-deploy.yml CI checks and Prisma Compute deployment
 .github/dependabot.yml              Weekly npm and GitHub Actions updates
 ```
