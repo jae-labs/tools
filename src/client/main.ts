@@ -10,7 +10,7 @@ import {
   CalendarClock,
   CalendarDays,
   Check,
-  ChevronDown,
+  ArrowLeft,
   Clock,
   CodeXml,
   Copy,
@@ -814,8 +814,7 @@ const TOOLS: ToolMeta[] = [
   },
 ];
 
-let activeTool: ToolId = 'myip';
-let pickerOpen = false;
+let activeTool: ToolId | null = null;
 let pickerQuery = '';
 let pickerHighlightIdx = 0;
 let visitorIp = '';
@@ -9124,26 +9123,25 @@ function getFuzzyMatchedTools(query: string): ToolMeta[] {
   return scored.map((entry) => entry.tool);
 }
 
+/**
+ * Two views:
+ *  - Home (no tool): tool list + fuzzy search visible, back button hidden.
+ *  - Tool view: list hidden, a "back to all tools" button shown above the workspace.
+ */
 function setPickerOpen(open: boolean): void {
-  pickerOpen = open;
   const picker = document.getElementById('tool-picker');
   const panel = document.getElementById('tool-picker-panel');
-  const trigger = document.getElementById('tool-picker-trigger');
-  const chevron = document.getElementById('picker-trigger-chevron');
-  const hint = document.getElementById('picker-hint');
+  const backBtn = document.getElementById('tool-picker-back');
   const searchInput = document.getElementById('picker-search-input') as HTMLInputElement | null;
   const clearBtn = document.getElementById('picker-search-clear');
   const countEl = document.getElementById('picker-search-count');
-  if (!picker || !panel || !trigger) return;
+  if (!picker || !panel || !backBtn) return;
 
   picker.dataset.open = open ? 'true' : 'false';
   panel.classList.toggle('hidden', !open);
   panel.classList.toggle('flex', open);
-  trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
-  chevron?.classList.toggle('rotate-180', open);
-  if (hint) {
-    hint.textContent = open ? 'Close' : 'Select';
-  }
+  backBtn.classList.toggle('hidden', open);
+  backBtn.classList.toggle('inline-flex', !open);
 
   if (open) {
     // Auto-focus search on pointer-fine desktop devices; avoid forcing mobile soft keyboard
@@ -9160,11 +9158,34 @@ function setPickerOpen(open: boolean): void {
   }
 }
 
-function updatePickerTrigger(tool: ToolMeta): void {
-  const iconEl = document.getElementById('picker-active-icon');
-  const titleEl = document.getElementById('picker-active-tool');
-  if (iconEl) iconEl.innerHTML = renderIconSvg(tool.icon, 15);
-  if (titleEl) titleEl.textContent = tool.name;
+function setWorkspaceVisible(visible: boolean): void {
+  document.getElementById('tool-workspace')?.classList.toggle('hidden', !visible);
+  document.getElementById('cli-section')?.classList.toggle('hidden', !visible);
+}
+
+function clearActiveTool(): void {
+  activeAbort?.abort();
+  activeAbort = null;
+  activeSpeedCleanup?.();
+  activeSpeedCleanup = null;
+  activeToolCleanup?.();
+  activeToolCleanup = null;
+  activeTool = null;
+
+  renderToolOptions();
+  document.getElementById('tool-controls')!.innerHTML = '';
+  document.getElementById('tool-output')!.innerHTML = '';
+  document.getElementById('workspace-presets')!.innerHTML = '';
+  setWorkspaceVisible(false);
+  setPickerOpen(true);
+}
+
+function goHome(): void {
+  if (window.location.hash) {
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+  clearActiveTool();
+  window.scrollTo({ top: 0 });
 }
 
 function renderDropdownOption(
@@ -9253,10 +9274,7 @@ function renderToolOptions(): void {
     btn.addEventListener('click', () => {
       const id = btn.dataset.toolId as ToolId;
       if (!id) return;
-      if (id !== activeTool) {
-        selectTool(id, true);
-      }
-      setPickerOpen(false);
+      selectTool(id, true);
     });
   });
 }
@@ -9280,7 +9298,8 @@ function selectTool(id: ToolId, updateHash = false, initialTab?: string): void {
   }
 
   const tool = TOOLS.find((t) => t.id === id) ?? TOOLS[0];
-  updatePickerTrigger(tool);
+  setWorkspaceVisible(true);
+  setPickerOpen(false);
   renderToolOptions();
 
   document.getElementById('workspace-title')!.textContent = tool.name;
@@ -9702,15 +9721,14 @@ function setupParentResizeSync(): void {
 }
 
 function setupNavigationControls(): void {
-  const picker = document.getElementById('tool-picker');
-  const trigger = document.getElementById('tool-picker-trigger');
-  const chevron = document.getElementById('picker-trigger-chevron');
+  const backBtn = document.getElementById('tool-picker-back');
+  const backIcon = document.getElementById('tool-picker-back-icon');
   const searchIcon = document.getElementById('picker-search-icon');
   const searchInput = document.getElementById('picker-search-input') as HTMLInputElement | null;
   const clearBtn = document.getElementById('picker-search-clear');
 
-  if (chevron) {
-    chevron.innerHTML = renderIconSvg(ChevronDown, 14);
+  if (backIcon) {
+    backIcon.innerHTML = renderIconSvg(ArrowLeft, 14);
   }
   if (searchIcon) {
     searchIcon.innerHTML = renderIconSvg(Search, 14);
@@ -9719,9 +9737,26 @@ function setupNavigationControls(): void {
     clearBtn.innerHTML = renderIconSvg(X, 13);
   }
 
-  trigger?.addEventListener('click', (e: MouseEvent) => {
+  backBtn?.addEventListener('click', (e: MouseEvent) => {
     e.stopPropagation();
-    setPickerOpen(!pickerOpen);
+    goHome();
+  });
+
+  // ESC in a tool view returns to the tool list. If focus is inside a text field,
+  // the first ESC only blurs it so in-progress typing isn't lost by accident.
+  document.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || activeTool === null) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const el = document.activeElement as HTMLElement | null;
+    if (
+      el &&
+      (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+    ) {
+      el.blur();
+      return;
+    }
+    e.preventDefault();
+    goHome();
   });
 
   const syncSearch = (val: string) => {
@@ -9756,10 +9791,7 @@ function setupNavigationControls(): void {
       const chosen = matches[pickerHighlightIdx] ?? matches[0];
       if (chosen) {
         e.preventDefault();
-        if (chosen.id !== activeTool) {
-          selectTool(chosen.id, true);
-        }
-        setPickerOpen(false);
+        selectTool(chosen.id, true);
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
@@ -9767,9 +9799,6 @@ function setupNavigationControls(): void {
       if (pickerQuery.length > 0) {
         searchInput.value = '';
         syncSearch('');
-      } else {
-        setPickerOpen(false);
-        trigger?.focus();
       }
     }
   });
@@ -9783,28 +9812,15 @@ function setupNavigationControls(): void {
     syncSearch('');
   });
 
-  document.addEventListener('click', (e: MouseEvent) => {
-    if (!pickerOpen || !picker) return;
-    const target = e.target as Node | null;
-    if (target && !picker.contains(target)) {
-      setPickerOpen(false);
-    }
-  });
-
-  document.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && pickerOpen) {
-      setPickerOpen(false);
-      trigger?.focus();
-    }
-  });
 }
 
-function resolveHashTarget(rawHash: string): { tool: ToolId; tab?: string } {
+function resolveHashTarget(rawHash: string): { tool: ToolId; tab?: string } | null {
   const key = rawHash.replace(/^#/, '');
+  if (!key) return null;
   const alias = TOOL_HASH_ALIASES[key];
   if (alias) return alias;
   if (TOOLS.some((t) => t.id === key)) return { tool: key as ToolId };
-  return { tool: 'myip' };
+  return null;
 }
 
 function init(): void {
@@ -9823,6 +9839,10 @@ function init(): void {
 
   window.addEventListener('hashchange', () => {
     const next = resolveHashTarget(window.location.hash);
+    if (!next) {
+      if (activeTool !== null) clearActiveTool();
+      return;
+    }
     if (next.tool !== activeTool || next.tab) {
       selectTool(next.tool, false, next.tab);
     }
@@ -9837,7 +9857,12 @@ function init(): void {
   void Globe;
   void Link2;
 
-  selectTool(initial.tool, false, initial.tab);
+  if (initial) {
+    selectTool(initial.tool, false, initial.tab);
+  } else {
+    // Landing page: no tool selected, tool menu expanded by default
+    clearActiveTool();
+  }
   void hydrateVisitorIp();
 }
 

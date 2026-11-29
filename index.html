@@ -25,24 +25,16 @@
         <!-- Cyberpunk Tool Dropdown -->
         <section id="tool-picker" aria-label="Tool Selector" class="relative flex flex-col items-start">
           <button
-            id="tool-picker-trigger"
+            id="tool-picker-back"
             type="button"
-            aria-haspopup="listbox"
-            aria-expanded="false"
-            aria-controls="tool-picker-panel"
-            class="cyber-dropdown-trigger group w-full sm:w-auto sm:min-w-[290px] inline-flex items-center justify-between gap-4 rounded-lg border border-white/15 bg-[#050505]/95 px-3.5 py-2.5 text-left cursor-pointer touch-manipulation select-none outline-none transition-all duration-150 hover:border-[#00ffff]/55 hover:shadow-[0_0_16px_rgba(0,255,255,0.12)] focus-visible:border-[#f3eb2c]/75 focus-visible:shadow-[0_0_16px_rgba(243,235,44,0.16)]"
+            aria-label="Back to all tools"
+            title="Back to all tools (Esc)"
+            aria-keyshortcuts="Escape"
+            class="hidden group items-center gap-2 rounded-lg border border-white/15 bg-[#050505]/95 px-3 py-1.5 font-fira text-[11px] uppercase tracking-[0.14em] text-[#a0a0a0] cursor-pointer touch-manipulation select-none outline-none transition-all duration-150 hover:text-[#00ffff] hover:border-[#00ffff]/55 hover:shadow-[0_0_16px_rgba(0,255,255,0.12)] focus-visible:border-[#f3eb2c]/75 focus-visible:text-[#f3eb2c]"
           >
-            <span class="pointer-events-none flex items-center gap-2.5 min-w-0">
-              <span id="picker-active-icon" class="text-[#f3eb2c] shrink-0 inline-flex"></span>
-              <span id="picker-active-tool" class="font-fira text-xs font-bold text-white truncate">What Is My IP</span>
-            </span>
-            <span class="pointer-events-none flex items-center gap-2 shrink-0">
-              <span
-                id="picker-hint"
-                class="font-fira text-[10px] uppercase tracking-[0.14em] text-[#858585] group-hover:text-[#00ffff] transition-colors"
-              >Select</span>
-              <span id="picker-trigger-chevron" class="inline-flex text-[#00ffff] transition-transform duration-200"></span>
-            </span>
+            <span id="tool-picker-back-icon" class="pointer-events-none inline-flex transition-transform duration-150 group-hover:-translate-x-0.5"></span>
+            <span class="pointer-events-none">All tools</span>
+            <kbd class="pointer-events-none hidden sm:inline-flex items-center rounded border border-white/15 bg-white/5 px-1.5 py-px font-fira text-[9px] tracking-wider text-[#777] group-hover:text-[#00ffff]/80 group-hover:border-[#00ffff]/40 transition-colors">Esc</kbd>
           </button>
 
           <!-- Custom Cyberpunk Dropdown Panel -->
@@ -50,7 +42,7 @@
             id="tool-picker-panel"
             role="region"
             aria-label="Tools List"
-            class="hidden w-full mt-2 flex-col gap-3.5 rounded-xl border border-[#00ffff]/40 bg-[#040608]/95 backdrop-blur-md p-3.5 sm:p-4 shadow-[0_0_28px_rgba(0,255,255,0.12)]"
+            class="hidden w-full flex-col gap-3.5 rounded-xl border border-[#00ffff]/40 bg-[#040608]/95 backdrop-blur-md p-3.5 sm:p-4 shadow-[0_0_28px_rgba(0,255,255,0.12)]"
           >
             <div class="relative flex items-center">
               <span id="picker-search-icon" class="pointer-events-none absolute left-3 text-[#666] inline-flex"></span>
@@ -82,7 +74,7 @@
         </section>
 
         <!-- Active Tool Workspace -->
-        <section aria-label="Active Tool Workspace" class="rounded-xl border border-[#00ffff]/30 bg-black/65 backdrop-blur-sm overflow-hidden shadow-[0_0_36px_rgba(0,255,255,0.06)]">
+        <section id="tool-workspace" aria-label="Active Tool Workspace" class="hidden rounded-xl border border-[#00ffff]/30 bg-black/65 backdrop-blur-sm overflow-hidden shadow-[0_0_36px_rgba(0,255,255,0.06)]">
           <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-white/10 bg-[#050505]">
             <div>
               <h2 id="workspace-title" class="font-fira text-sm sm:text-base font-bold uppercase tracking-[0.16em] text-white">--</h2>
@@ -98,7 +90,7 @@
         </section>
 
         <!-- CLI Quick Reference -->
-        <section id="cli-section" aria-label="CLI Endpoint Reference" class="rounded-xl border border-[#f3eb2c]/25 bg-black/60 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section id="cli-section" aria-label="CLI Endpoint Reference" class="hidden rounded-xl border border-[#f3eb2c]/25 bg-black/60 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
             <span class="px-2 py-0.5 rounded bg-[#f3eb2c]/15 border border-[#f3eb2c]/40 font-fira text-[10px] font-bold uppercase tracking-widest text-[#f3eb2c] shrink-0">CLI</span>
             <code id="cli-snippet" class="font-fira text-xs text-[#e0e0e0] truncate select-all">curl -s https://tools.lui.z/api/me</code>
