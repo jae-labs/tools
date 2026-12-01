@@ -1,0 +1,17 @@
+---
+pre-commit:
+  jobs:
+    - name: lint
+      run: npm run lint
+    - name: typecheck
+      run: npm run typecheck
+    - name: github-actions-lint
+      glob: ".github/workflows/*.{yml,yaml}"
+      run: actionlint {staged_files}
+    - name: secrets-scan
+      run: gitleaks protect --staged --redact --verbose
+
+pre-push:
+  jobs:
+    - name: check
+      run: npm run check
