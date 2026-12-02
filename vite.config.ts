@@ -7,5 +7,6 @@ export default defineConfig({
     outDir: 'dist/client',
     emptyOutDir: true,
     sourcemap: false,
+    manifest: process.env.TOOLS_BUNDLE_MANIFEST === '1',
   },
 });

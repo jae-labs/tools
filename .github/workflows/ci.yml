@@ -42,7 +42,50 @@ jobs:
           cache: npm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - run: npm ci
+      - run: node --test tests/ci-tools.test.mjs
       - run: npm run check
+        env:
+          TOOLS_BUNDLE_MANIFEST: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+      - name: Check out the exact PR base
+        if: ${{ github.event_name == 'pull_request' }}
+        id: bundle-base-checkout
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .bundle-base
+          persist-credentials: false
+      - name: Build the exact PR base for bundle measurement
+        if: ${{ github.event_name == 'pull_request' && steps.bundle-base-checkout.outcome == 'success' }}
+        id: bundle-base-build
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: .bundle-base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TOOLS_BUNDLE_MANIFEST: '1'
+        run: |
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          npm ci
+          if grep -Fq TOOLS_BUNDLE_MANIFEST vite.config.ts; then
+            npm run build
+          else
+            # Legacy base: the same build command, enabling only the Vite manifest.
+            test "$(node -p "require('./package.json').scripts.build")" = 'vite build && node build.mjs'
+            npm exec -- vite build --manifest
+            node build.mjs
+          fi
+      - name: Report bundle size changes
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASELINE_OUTCOME: ${{ steps.bundle-base-build.outcome }}
+        run: |
+          if ! node scripts/report-bundle-size.mjs dist .bundle-base/dist; then
+            echo "## Bundle sizes unavailable (report only)" >> "$GITHUB_STEP_SUMMARY"
+            echo "The current build could not be measured. No size delta was calculated." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   repository-checks:
     name: Repository checks
