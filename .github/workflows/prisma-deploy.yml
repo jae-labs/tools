@@ -66,3 +66,8 @@ jobs:
           PRISMA_REGION: ${{ matrix.region }}
           PRISMA_SERVICE_TOKEN: ${{ secrets.PRISMA_SERVICE_TOKEN }}
         run: bun run --bun prisma deploy --name ${{ matrix.app }} --yes
+      - name: Smoke check ${{ matrix.region }}
+        timeout-minutes: 3
+        env:
+          PRISMA_REGION: ${{ matrix.region }}
+        run: node scripts/check-regional-deploy.mjs "$PRISMA_REGION"
