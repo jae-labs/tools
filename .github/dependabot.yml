@@ -3,6 +3,10 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
+    # Review compiler changes outside the supported typescript-eslint range explicitly.
+    ignore:
+      - dependency-name: "typescript"
+        versions: [">=6.1.0"]
     schedule:
       interval: "daily"
     cooldown:
