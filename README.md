@@ -24,7 +24,7 @@ A collection of network diagnostics and everyday utilities, available at [tools.
 - Tailwind CSS 4
 - Three.js for interactive 3D speed topology & packet animation
 - Leaflet for interactive IP geolocation mapping
-- Vitest & ESLint
+- Vitest & Oxlint
 - GitHub Actions for CI and deployment
 
 ## Endpoints
@@ -81,7 +81,7 @@ Common commands:
 | --- | --- |
 | `npm ci` | Install locked dependencies |
 | `npm run dev` | Build and start local Prisma Compute emulator |
-| `npm run lint` | Run ESLint |
+| `npm run lint` | Run Oxlint |
 | `npm run typecheck` | Run TypeScript type checking |
 | `npm run test:run` | Run unit tests once |
 | `npm run build` | Build client and server bundles into `dist/` |
