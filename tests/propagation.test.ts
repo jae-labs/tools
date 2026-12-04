@@ -51,14 +51,15 @@ describe('dns propagation utilities & endpoint', () => {
     const mockFetch = Object.assign(
       async (input: string | URL | Request) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const { hostname } = new URL(url);
 
-        if (url.includes('doh.opendns.com')) {
+        if (hostname === 'doh.opendns.com') {
           return new Response(buildWireAnswerPacket([104, 21, 71, 209]).buffer as ArrayBuffer, {
             status: 200,
             headers: { 'Content-Type': 'application/dns-message' },
           });
         }
-        if (url.includes('dns.google')) {
+        if (hostname === 'dns.google') {
           return new Response(
             JSON.stringify({
               Status: 0,
@@ -66,10 +67,10 @@ describe('dns propagation utilities & endpoint', () => {
             }),
           );
         }
-        if (url.includes('doh.cleanbrowsing.org') || url.includes('freedns.controld.com')) {
+        if (hostname === 'doh.cleanbrowsing.org' || hostname === 'freedns.controld.com') {
           return new Response(buildWireAnswerPacket([198, 51, 100, 9]).buffer as ArrayBuffer, { status: 200 });
         }
-        if (url.includes('cloudflare-dns.com')) {
+        if (hostname === 'cloudflare-dns.com') {
           return new Response(JSON.stringify({ Status: 3 }));
         }
         return new Response(JSON.stringify({ Status: 3 }));

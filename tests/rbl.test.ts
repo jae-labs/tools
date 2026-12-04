@@ -35,7 +35,7 @@ describe('rbl lookup utilities', () => {
       const name = url.searchParams.get('name') ?? '';
       const type = url.searchParams.get('type') ?? 'A';
 
-      if (name.endsWith('bl.spamcop.net')) {
+      if (name.endsWith('.bl.spamcop.net')) {
         if (type === 'TXT') {
           return new Response(
             JSON.stringify({
@@ -47,14 +47,14 @@ describe('rbl lookup utilities', () => {
         return new Response(JSON.stringify({ Status: 0, Answer: [{ type: 1, data: '127.0.0.2' }] }));
       }
 
-      if (name.endsWith('b.barracudacentral.org')) {
+      if (name.endsWith('.b.barracudacentral.org')) {
         if (type === 'TXT') {
           return new Response(JSON.stringify({ Status: 3 }));
         }
         return new Response(JSON.stringify({ Status: 0, Answer: [{ type: 1, data: '127.255.255.254' }] }));
       }
 
-      if (name.endsWith('psbl.surriel.com')) {
+      if (name.endsWith('.psbl.surriel.com')) {
         return new Response(JSON.stringify({ Status: 2 }));
       }
 

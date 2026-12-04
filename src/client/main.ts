@@ -9527,13 +9527,6 @@ async function hydrateVisitorIp(): Promise<void> {
 function setupEmbeddedSearch(): void {
   if (window.parent === window) return;
 
-  const allowedOrigins = new Set([
-    'https://justanother.engineer',
-    'https://www.justanother.engineer',
-    'http://localhost:4321',
-    'http://127.0.0.1:4321',
-  ]);
-
   let highlights: HTMLElement[] = [];
   let activeIndex = -1;
   let lastOrigin = 'https://justanother.engineer';
@@ -9666,7 +9659,14 @@ function setupEmbeddedSearch(): void {
   };
 
   window.addEventListener('message', (event: MessageEvent) => {
-    if (!allowedOrigins.has(event.origin)) return;
+    if (
+      event.origin !== 'https://justanother.engineer' &&
+      event.origin !== 'https://www.justanother.engineer' &&
+      event.origin !== 'http://localhost:4321' &&
+      event.origin !== 'http://127.0.0.1:4321'
+    ) {
+      return;
+    }
     lastOrigin = event.origin;
     const data = event.data as { type?: unknown; query?: unknown; delta?: unknown } | null;
     if (!data || typeof data.type !== 'string') return;
