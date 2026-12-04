@@ -8,3 +8,8 @@ dist/
 .devin/
 deploy-report.json
 .DS_Store
+
+# Local environment files
+.env
+.env.*
+!.env.example
