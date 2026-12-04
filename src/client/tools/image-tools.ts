@@ -268,11 +268,11 @@ export function mountImageTool(controlsEl: HTMLElement, outputEl: HTMLElement): 
             <div class="grid grid-cols-2 gap-3">
               <label class="flex flex-col gap-1">
                 <span class="font-fira text-[10px] text-[#777]">Width</span>
-                <input id="img-out-w" type="number" min="1" max="8192" value="${outW}" class="cyber-input !py-2 !text-sm text-center" />
+                <input id="img-out-w" type="number" min="1" max="8192" value="${Number(outW)}" class="cyber-input !py-2 !text-sm text-center" />
               </label>
               <label class="flex flex-col gap-1">
                 <span class="font-fira text-[10px] text-[#777]">Height</span>
-                <input id="img-out-h" type="number" min="1" max="8192" value="${outH}" class="cyber-input !py-2 !text-sm text-center" />
+                <input id="img-out-h" type="number" min="1" max="8192" value="${Number(outH)}" class="cyber-input !py-2 !text-sm text-center" />
               </label>
             </div>
             <div class="flex flex-wrap gap-1.5">
@@ -308,9 +308,9 @@ export function mountImageTool(controlsEl: HTMLElement, outputEl: HTMLElement): 
                   <div class="flex flex-col gap-1.5">
                     <div class="flex items-center justify-between font-fira text-xs">
                       <span class="text-[#aaa]">Quality</span>
-                      <span id="img-quality-label" class="text-[#f3eb2c] font-bold">${quality}%</span>
+                      <span id="img-quality-label" class="text-[#f3eb2c] font-bold">${Number(quality)}%</span>
                     </div>
-                    <input id="img-quality-slider" type="range" min="10" max="100" value="${quality}" style="--slider-pct: ${((quality - 10) / 90) * 100}%" class="pw-range" />
+                    <input id="img-quality-slider" type="range" min="10" max="100" value="${Number(quality)}" style="--slider-pct: ${((Number(quality) - 10) / 90) * 100}%" class="pw-range" />
                   </div>
                 `
                 : `<p class="font-fira text-[11px] text-[#888]">PNG uses lossless compression (preserves transparency).</p>`
@@ -321,7 +321,7 @@ export function mountImageTool(controlsEl: HTMLElement, outputEl: HTMLElement): 
                 ? `
                   <label class="flex items-center justify-between font-fira text-xs text-[#aaa]">
                     <span>Transparent Matte Fill</span>
-                    <input id="img-jpeg-bg" type="color" value="${jpegBg}" class="w-8 h-7 rounded border border-white/15 bg-transparent cursor-pointer" />
+                    <input id="img-jpeg-bg" type="color" value="${escapeHtml(jpegBg)}" class="w-8 h-7 rounded border border-white/15 bg-transparent cursor-pointer" />
                   </label>
                 `
                 : ''

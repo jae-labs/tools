@@ -681,7 +681,7 @@ export function mountDataConvertTool(controlsEl: HTMLElement, outputEl: HTMLElem
         outputEl.innerHTML = `
           <div class="rounded-xl border border-white/10 bg-[#050505] overflow-hidden">
             <div class="flex items-center justify-between px-4 py-2 border-b border-white/10 bg-black/60">
-              <span class="font-fira text-[10px] uppercase tracking-[0.18em] text-[#00ffff]">${toFmt.toUpperCase()} Output</span>
+              <span class="font-fira text-[10px] uppercase tracking-[0.18em] text-[#00ffff]">${escapeHtml(toFmt.toUpperCase())} Output</span>
               <button id="dc-copy" type="button" class="rounded border border-white/15 bg-black px-2.5 py-0.5 font-fira text-[10px] text-[#f3eb2c] cursor-pointer">COPY</button>
             </div>
             <pre class="p-4 font-fira text-xs text-[#e0e0e0] overflow-x-auto leading-relaxed whitespace-pre-wrap break-words max-h-[380px] overflow-y-auto">${escapeHtml(converted)}</pre>
