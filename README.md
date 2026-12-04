@@ -19,13 +19,9 @@ A collection of network diagnostics and everyday utilities, available at [tools.
 
 ## Stack
 
-- Bun HTTP runtime on Prisma Compute
-- TypeScript & Vite
-- Tailwind CSS 4
-- Three.js for interactive 3D speed topology & packet animation
-- Leaflet for interactive IP geolocation mapping
-- Vitest & Oxlint
-- GitHub Actions for CI and deployment
+- **Runtime & hosting:** Bun, Prisma Compute
+- **Frontend:** TypeScript, Vite, Tailwind CSS, Three.js, Leaflet
+- **Tooling:** Vitest, Oxlint, GitHub Actions
 
 ## Endpoints
 
@@ -53,7 +49,8 @@ A collection of network diagnostics and everyday utilities, available at [tools.
 
 ## Quick Start
 
-Requires Node.js `>=22.18` (or `>=24.11`) and Bun.
+Node.js requirements are in [`package.json`](package.json) and the CI version is in [`.nvmrc`](.nvmrc).
+Install [Bun](https://bun.sh/). Resolved dependencies are in [`package-lock.json`](package-lock.json).
 
 1. Install dependencies.
 
