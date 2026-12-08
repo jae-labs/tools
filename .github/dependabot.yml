@@ -18,6 +18,14 @@ updates:
       - "npm"
     assignees:
       - "luiz1361"
+    ignore:
+      # Keep the existing Composer deployment until the Prisma 8 stable migration.
+      - dependency-name: "prisma"
+        versions: [">=8.0.0-rc.37 <8.0.0"]
+      - dependency-name: "@prisma/composer"
+        versions: ["0.41.2"]
+      - dependency-name: "@prisma/composer-prisma-cloud"
+        versions: ["0.41.2"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
