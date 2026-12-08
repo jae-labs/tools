@@ -24,8 +24,8 @@
     "@prisma/composer-prisma-cloud": "^0.40.0",
     "bcryptjs": "^3.0.3",
     "leaflet": "^1.9.4",
-    "lucide": "^1.87.0",
-    "oui-data": "^2.1.72",
+    "lucide": "^1.88.0",
+    "oui-data": "^2.1.73",
     "three": "^0.187.0"
   },
   "devDependencies": {
