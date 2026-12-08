@@ -11,7 +11,7 @@ permissions: {}
 jobs:
   deploy:
     name: Deploy
-    uses: jae-labs/.github/.github/workflows/reusable-cd-tools.yml@main
+    uses: jae-labs/.github/.github/workflows/repo-tools-deploy.yml@main
     permissions:
       contents: read
     secrets:
