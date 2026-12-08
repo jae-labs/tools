@@ -9,6 +9,11 @@ updates:
       default-days: 3
     open-pull-requests-limit: 99
     groups:
+      # Composer and Prisma deploy together; isolate upgrades from UI dependencies.
+      prisma-stack:
+        patterns:
+          - "prisma"
+          - "@prisma/*"
       minor-and-patch:
         update-types:
           - "minor"
