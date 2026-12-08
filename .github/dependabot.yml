@@ -7,7 +7,7 @@ updates:
       interval: "daily"
     cooldown:
       default-days: 3
-    open-pull-requests-limit: 99
+    open-pull-requests-limit: 5
     groups:
       # Composer and Prisma deploy together; isolate upgrades from UI dependencies.
       prisma-stack:
@@ -37,8 +37,11 @@ updates:
       interval: "daily"
     cooldown:
       default-days: 3
-    open-pull-requests-limit: 99
+    open-pull-requests-limit: 5
     groups:
+      shared-workflows:
+        patterns:
+          - "jae-labs/.github"
       minor-and-patch:
         update-types:
           - "minor"
