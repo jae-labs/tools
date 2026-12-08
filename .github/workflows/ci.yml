@@ -16,7 +16,7 @@ concurrency:
 jobs:
   shared-ci:
     name: Organization CI
-    uses: jae-labs/.github/.github/workflows/ci-tools.yml@28db4b8840b9874ddf9e7cbddc396cf236abcbaf
+    uses: jae-labs/.github/.github/workflows/ci-tools.yml@main
     permissions:
       contents: read
       actions: read
@@ -29,7 +29,7 @@ jobs:
     name: CI Gate
     if: ${{ always() }}
     needs: [shared-ci]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
