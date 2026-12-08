@@ -23,9 +23,9 @@ updates:
       - dependency-name: "prisma"
         versions: [">=8.0.0-rc.37 <8.0.0"]
       - dependency-name: "@prisma/composer"
-        versions: ["0.41.2"]
+        versions: [">=0.41.0 <1.0.0"]
       - dependency-name: "@prisma/composer-prisma-cloud"
-        versions: ["0.41.2"]
+        versions: [">=0.41.0 <1.0.0"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
