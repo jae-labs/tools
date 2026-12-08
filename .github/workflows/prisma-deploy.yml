@@ -11,9 +11,8 @@ permissions: {}
 jobs:
   deploy:
     name: Deploy
-    uses: jae-labs/.github/.github/workflows/deploy-tools.yml@main
+    uses: jae-labs/.github/.github/workflows/reusable-cd-tools.yml@main
     permissions:
       contents: read
     secrets:
-      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
       PRISMA_SERVICE_TOKEN: ${{ secrets.PRISMA_SERVICE_TOKEN }}
