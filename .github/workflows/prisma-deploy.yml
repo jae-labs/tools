@@ -1,4 +1,4 @@
-name: prisma-deploy
+name: Prisma deploy
 
 on:
   push:
