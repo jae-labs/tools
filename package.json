@@ -18,8 +18,8 @@
     "deploy:all": "node scripts/deploy-all.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/fira-code": "^5.3.0",
-    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/fira-code": "^5.3.1",
+    "@fontsource-variable/inter": "^5.3.1",
     "@prisma/composer": "^0.40.0",
     "@prisma/composer-prisma-cloud": "^0.40.0",
     "bcryptjs": "^3.0.3",
