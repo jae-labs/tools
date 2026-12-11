@@ -190,3 +190,45 @@ test('updates a workday estimate when a custom holiday is added or ignored', asy
   await expect(result).toContainText('2026-03-10');
   await expect(result).toContainText('2 wknd · 0 hol');
 });
+
+test('round-trips structured data and replaces a parse error with a fresh result', async ({ page }) => {
+  await page.goto('/#jsonsort');
+  await page.getByRole('tab', { name: 'Data Converter' }).click();
+  const source = page.locator('#dc-input');
+  const result = page.locator('#tool-output pre');
+  const fruit = { fruit: 'pear', counts: [3, 5], ripe: true };
+
+  await source.fill(JSON.stringify(fruit));
+  await expect(result).toHaveText('fruit: pear\ncounts:\n  - 3\n  - 5\nripe: true');
+  await page.getByRole('button', { name: 'Swap', exact: true }).click();
+  await expect(page.locator('#dc-from')).toHaveValue('yaml');
+  await expect(page.locator('#dc-to')).toHaveValue('json');
+  await expect.poll(async () => JSON.parse(await result.innerText())).toEqual(fruit);
+
+  await page.getByRole('button', { name: 'Swap', exact: true }).click();
+  await expect(page.locator('#dc-from')).toHaveValue('json');
+  await source.fill('{"fruit":');
+  await expect(result).toHaveCount(0);
+  await expect(page.getByText('[ERROR]', { exact: true })).toBeVisible();
+  await source.fill('{"fruit":"plum"}');
+  await expect(result).toHaveText('fruit: plum');
+  await expect(page.getByText('[ERROR]', { exact: true })).toHaveCount(0);
+});
+
+test('ignores JSON key order while still showing changed values', async ({ page }) => {
+  await page.goto('/#diff');
+  await page.getByLabel('Original (A)').fill('{"size":3,"fruit":"pear"}');
+  const modified = page.getByLabel('Modified (B)');
+  await modified.fill('{"fruit":"pear","size":3}');
+  await expect(page.getByText('Inputs are identical')).toHaveCount(0);
+
+  await page.getByLabel('Format & Sort JSON first').check();
+  await expect(page.getByText('Inputs are identical')).toBeVisible();
+
+  await modified.fill('{"fruit":"pear","size":4}');
+  await expect(page.getByText('Inputs are identical')).toHaveCount(0);
+  await expect(page.getByText('+1 added', { exact: true })).toBeVisible();
+  await expect(page.getByText('-1 removed', { exact: true })).toBeVisible();
+  await expect(page.getByText('"size": 3', { exact: true })).toBeVisible();
+  await expect(page.getByText('"size": 4', { exact: true })).toBeVisible();
+});
