@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/server/app.ts';
 import {
   breakdownSeconds,
+  buildEpochResult,
   convertDateStringToEpoch,
   convertEpochToDate,
   convertHumanPartsToEpoch,
@@ -92,5 +93,39 @@ describe('json sort', () => {
     expect(desc.formatted).toBe('{"b":["banana","Apple"],"a":{"y":2,"x":1}}');
 
     expect(() => sortJsonString('{bad json')).toThrow(/Invalid JSON/i);
+  });
+});
+
+describe('epoch edge cases', () => {
+  it.each([
+    ['1700000000000', 'milliseconds'],
+    ['1700000000000000', 'microseconds'],
+    ['1700000000000000000', 'nanoseconds'],
+  ] as const)('normalizes %s using %s', (value, precision) => {
+    expect(convertEpochToDate(value, precision, 1_700_000_000_000)).toMatchObject({
+      detectedUnit: precision, epochMilliseconds: 1_700_000_000_000, relative: 'just now',
+    });
+  });
+
+  it('distinguishes malformed input from timestamps outside Date bounds', () => {
+    expect(() => convertEpochToDate('  ')).toThrow(/Enter a numeric/);
+    expect(() => convertEpochToDate('Infinity')).toThrow(/Invalid numeric/);
+    expect(() => buildEpochResult('non-finite', Infinity, 'milliseconds')).toThrow(/invalid date/);
+    expect(() => convertEpochToDate('8640000000000001', 'milliseconds')).toThrow(/outside valid/);
+    expect(() => convertDateStringToEpoch('')).toThrow(/Enter a date\/time/);
+    expect(() => convertDateStringToEpoch('not a date')).toThrow(/Could not parse/);
+  });
+
+  it('converts local human dates without assuming the runner timezone', () => {
+    const parts = { year: 2027, month: 1, day: 15, hour: 12, minute: 5, second: 6, timezone: 'local' } as const;
+    const expected = new Date(2027, 0, 15, 12, 5, 6);
+    expect(convertHumanPartsToEpoch(parts).iso8601).toBe(expected.toISOString());
+    expect(() => convertHumanPartsToEpoch({ ...parts, year: NaN })).toThrow(/valid numeric/);
+    expect(() => convertHumanPartsToEpoch({ ...parts, year: 1_000_000 })).toThrow(/out of range/);
+  });
+
+  it('validates input and formats zero-duration breakdowns', () => {
+    expect(breakdownSeconds(0)).toEqual({ days: 0, hours: 0, minutes: 0, seconds: 0, formatted: '0 seconds' });
+    expect(() => breakdownSeconds(-1)).toThrow(/zero or positive/);
   });
 });

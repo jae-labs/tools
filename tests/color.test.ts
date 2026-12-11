@@ -5,6 +5,7 @@ import {
   formatColorOutputs,
   hslToRgb,
   hsvToRgb,
+  normalizeRgba,
   parseColor,
   rgbToHsl,
   rgbToHsv,
@@ -63,5 +64,32 @@ describe('color utilities', () => {
     const swatches = buildHarmonyPalette({ r: 0, g: 255, b: 255, a: 1 });
     expect(swatches).toHaveLength(6);
     expect(swatches.find((s) => s.label === 'Complement')?.hex).toBe('#FF0000');
+  });
+});
+
+describe('color-space edge cases', () => {
+  it.each([
+    [30, 255, 128, 0], [90, 128, 255, 0], [150, 0, 255, 128],
+    [210, 0, 128, 255], [270, 128, 0, 255], [330, 255, 0, 128],
+  ] as const)('converts hue %i consistently in its RGB sector', (hue, r, g, b) => {
+    expect(hsvToRgb(hue, 100, 100)).toEqual({ r, g, b });
+    expect(hslToRgb(hue, 100, 50)).toEqual({ r, g, b });
+    expect(rgbToHsv(r, g, b)).toEqual({ h: hue, s: 100, v: 100 });
+    expect(rgbToHsl(r, g, b)).toEqual({ h: hue, s: 100, l: 50 });
+  });
+
+  it('handles achromatic black and gray and clamps nonfinite channels', () => {
+    expect(rgbToHsv(0, 0, 0)).toEqual({ h: 0, s: 0, v: 0 });
+    expect(rgbToHsl(128, 128, 128)).toEqual({ h: 0, s: 0, l: 50 });
+    expect(hslToRgb(-15, 0, 50)).toEqual({ r: 128, g: 128, b: 128 });
+    expect(normalizeRgba({ r: Infinity, g: -20, b: 900, a: 2 })).toEqual({ r: 0, g: 0, b: 255, a: 1 });
+  });
+
+  it('accepts shorthand alpha and CSS slash notation', () => {
+    expect(parseColor('#f008')).toEqual({ r: 255, g: 0, b: 0, a: 0.53 });
+    expect(parseColor('rgb(255 0 0 / 25%)')).toEqual({ r: 255, g: 0, b: 0, a: 0.25 });
+    expect(parseColor('hsl(-120deg 100% 50% / 0.4)')).toEqual({ r: 0, g: 0, b: 255, a: 0.4 });
+    expect(parseColor('  ')).toBeNull();
+    expect(parseColor('rgb(. 0 0)')).toBeNull();
   });
 });
