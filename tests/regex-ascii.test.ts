@@ -30,6 +30,31 @@ describe('regex tester & explainer', () => {
     expect(res.replaced).toBe('Visit https->https:example.test and http->http:example.org.');
   });
 
+  it('caps the default match preview without truncating the replacement output', () => {
+    const result = evaluateRegex('blue', 'g', 'blue '.repeat(501), 'green');
+
+    expect(result.truncated).toBe(true);
+    expect(result.matchCount).toBe(500);
+    expect(result.matches).toHaveLength(500);
+    expect(result.matches[0]).toMatchObject({ start: 0, end: 4, value: 'blue' });
+    expect(result.matches[499]).toMatchObject({ start: 2495, end: 2499, value: 'blue' });
+    expect(result.replaced).toBe('green '.repeat(501));
+  });
+
+  it('uses the same case, multiline, and global flags for highlights and replacements', () => {
+    const input = 'Blue sky\nblue sea\nlight blue';
+    const first = evaluateRegex('^blue', 'im', input, 'green');
+    expect(first.matchCount).toBe(1);
+    expect(first.truncated).toBe(false);
+    expect(first.matches[0]?.value).toBe('Blue');
+    expect(first.replaced).toBe('green sky\nblue sea\nlight blue');
+
+    const all = evaluateRegex('^blue', 'gim', input, 'green', 1);
+    expect(all.matches.map((match) => match.value)).toEqual(['Blue']);
+    expect(all.truncated).toBe(true);
+    expect(all.replaced).toBe('green sky\ngreen sea\nlight blue');
+  });
+
   it('prevents infinite loops on zero-length matches and reports invalid syntax', () => {
     const res = evaluateRegex('a*', 'g', 'aba');
     expect(res.matchCount).toBeGreaterThan(0);
