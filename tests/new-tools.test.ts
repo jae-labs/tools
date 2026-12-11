@@ -183,3 +183,17 @@ describe('security audit & email auth helpers', () => {
     expect(r2.status).toBe(400);
   });
 });
+
+it('keeps original line numbers for a removed suffix across newline formats', () => {
+  expect(computeLineDiff('keep\r\nremove\r\nlast', 'keep')).toEqual({
+    lines: [
+      { kind: 'equal', text: 'keep', oldLine: 1, newLine: 1 },
+      { kind: 'remove', text: 'remove', oldLine: 2, newLine: null },
+      { kind: 'remove', text: 'last', oldLine: 3, newLine: null },
+    ],
+    added: 0,
+    removed: 2,
+    unchanged: 1,
+    identical: false,
+  });
+});
