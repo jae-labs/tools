@@ -213,3 +213,60 @@ describe('ID generator and permissions calculator controls', () => {
     expect(clipboard).toHaveBeenCalledWith(command);
   });
 });
+
+describe('ACL and attribute previews', () => {
+  function openPreview(tab: string) {
+    const view = mount(mountChmodTool);
+    const button = view.controls.querySelectorAll('[data-chmod-tab]')
+      .find((node) => node.dataset.chmodTab === tab);
+    expect(button).toBeDefined();
+    button!.fire('click');
+    return view;
+  }
+
+  it('updates the displayed ACL when a named rule is added, edited, and removed', () => {
+    const { controls, output, clipboard, field } = openPreview('acl');
+    const target = 'sample-dir';
+    field('acl-path').fire('change', target);
+    field('acl-rec').checked = false;
+    field('acl-rec').fire('change');
+    field('acl-def').checked = true;
+    field('acl-def').fire('change');
+    field('acl-add').fire('click');
+
+    controls.querySelectorAll('[data-acl-scope]')[2].fire('change', 'g');
+    controls.querySelectorAll('[data-acl-name]')[2].fire('change', 'reviewers');
+    const read = controls.querySelectorAll('[data-acl-bit]')
+      .find((node) => node.dataset.aclBit === '2.read');
+    expect(read).toBeDefined();
+    read!.checked = false;
+    read!.fire('change');
+
+    expect(output.innerHTML).toContain(
+      'setfacl -d -m u:www-data:rwx,g:deploy:r-x,g:reviewers:--- sample-dir',
+    );
+    controls.querySelectorAll('[data-acl-del]')[2].fire('click');
+    expect(output.innerHTML).not.toContain('reviewers');
+    expect(output.innerHTML).toContain('setfacl -d -m u:www-data:rwx,g:deploy:r-x sample-dir');
+
+    const inspect = output.querySelectorAll('[data-copy-acl]')
+      .find((node) => node.dataset.copyAcl === 'getfacl sample-dir');
+    expect(inspect).toBeDefined();
+    inspect!.fire('click');
+    expect(clipboard).toHaveBeenCalledWith('getfacl sample-dir');
+  });
+
+  it('shows and copies the read-only attribute inspection command for the selected file', () => {
+    const { output, clipboard, field } = openPreview('attrs');
+    field('attr-path-input').fire('change', 'sample.txt');
+    const read = 'getfattr -d -m - sample.txt';
+    const copy = output.querySelectorAll('[data-copy-attr]').find((node) => node.dataset.copyAttr === read);
+    expect(copy).toBeDefined();
+    copy!.fire('click');
+    expect(clipboard).toHaveBeenCalledWith(read);
+
+    field('attr-path-input').fire('change', ' ');
+    expect(output.innerHTML).toContain('getfattr -d -m - /path/to/file');
+    expect(output.innerHTML).not.toContain(read);
+  });
+});
