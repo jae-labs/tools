@@ -75,3 +75,76 @@ test('opens a PNG and downloads the converted image locally', async ({ page }) =
   expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
   expect(bytes.toString('ascii', 8, 12)).toBe('WEBP');
 });
+
+test('rotates a rectangular image, center-crops it, and exports at the chosen dimensions', async ({ page }) => {
+  await page.goto('/#image');
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 8;
+    canvas.height = 4;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#336699';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#img-file-input').setInputFiles({
+    name: 'rectangle.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(png, 'base64'),
+  });
+  await expect(page.locator('#img-out-w')).toHaveValue('8');
+  await expect(page.locator('#img-out-h')).toHaveValue('4');
+
+  await page.getByRole('button', { name: 'Rotate 90°' }).click();
+  await expect(page.locator('#img-out-w')).toHaveValue('4');
+  await expect(page.locator('#img-out-h')).toHaveValue('8');
+  await page.getByRole('button', { name: '1:1', exact: true }).click();
+  await expect(page.locator('#img-crop-readout')).toHaveText('Crop: 4×4 @ (0, 2)');
+  await page.locator('#img-out-w').fill('6');
+  await expect(page.locator('#img-out-h')).toHaveValue('6');
+  await page.getByRole('button', { name: 'PNG', exact: true }).click();
+  await expect(page.locator('#img-out-size')).toHaveText(/^[0-9.]+ (B|KiB|MiB)$/);
+
+  const pendingDownload = page.waitForEvent('download');
+  await page.locator('#img-download-btn').click();
+  const download = await pendingDownload;
+  expect(download.suggestedFilename()).toBe('rectangle-6x6.png');
+  const bytes = await readFile(await download.path());
+  expect(bytes.toString('ascii', 12, 16)).toBe('IHDR');
+  expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([6, 6]);
+
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(page.locator('#img-out-w')).toHaveValue('8');
+  await expect(page.locator('#img-out-h')).toHaveValue('4');
+});
+
+test('clears stale regex substitution on invalid input and recovers when fixed', async ({ page }) => {
+  await page.goto('/#regex');
+  const pattern = page.getByPlaceholder('Enter regex pattern...');
+  const result = page.locator('#rx-replaced');
+  await pattern.fill('apples');
+  await page.locator('#rx-test').fill('3 apples');
+  await page.getByPlaceholder('Optional replacement template').fill('pears');
+  await expect(result).toHaveText('3 pears');
+
+  await pattern.fill('[');
+  await expect(page.getByText(/Invalid RegExp/)).toBeVisible();
+  await expect(result).toBeEmpty();
+
+  await pattern.fill('apples');
+  await expect(result).toHaveText('3 pears');
+  await expect(page.getByText(/Invalid RegExp/)).toHaveCount(0);
+});
+
+test('interprets an explicit millisecond timestamp and parses a UTC date back', async ({ page }) => {
+  await page.goto('/#epoch');
+  await page.getByPlaceholder('e.g. 1700000000').fill('1000');
+  await page.locator('#epoch-precision').selectOption('milliseconds');
+  await page.getByRole('button', { name: 'CONVERT TIMESTAMP' }).click();
+  await expect(page.getByText('1970-01-01T00:00:01.000Z', { exact: true })).toBeVisible();
+
+  await page.locator('#ep-str').fill('1970-01-01T00:00:02Z');
+  await page.getByRole('button', { name: 'PARSE STRING' }).click();
+  await expect(page.locator('#tool-output')).toContainText('PARSED DATE · SECONDS');
+  await expect(page.getByText('1970-01-01T00:00:02.000Z', { exact: true })).toBeVisible();
+});
