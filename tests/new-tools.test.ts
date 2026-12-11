@@ -197,3 +197,12 @@ it('keeps original line numbers for a removed suffix across newline formats', ()
     identical: false,
   });
 });
+
+it('generates UUIDv4 identifiers with the requested version and RFC variant', () => {
+  const ids = generateIds('uuidv4', 3);
+  expect(ids).toHaveLength(3);
+  for (const id of ids) {
+    expect(id).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+    expect(decodeIdTimestamp(id)).toBeNull();
+  }
+});

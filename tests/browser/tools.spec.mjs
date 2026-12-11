@@ -257,3 +257,36 @@ test('shows the next weekday runs in UTC after the Friday slot has passed', asyn
   await expect(firstRun).toContainText('2026-03-09 14:15:00 UTC');
   await expect(secondRun).toContainText('2026-03-10 14:15:00 UTC');
 });
+
+test('recalculates bag quantities and cost for multiple beds with settling', async ({ page }) => {
+  await page.goto('/#soil');
+  await page.getByRole('button', { name: '2.4×1.2m × 30cm (8×4ft)', exact: true }).click();
+  await page.getByLabel('Beds Qty').fill('2');
+  await page.getByLabel('Settling +%').selectOption('10');
+  await page.getByLabel('Bag Size (Litres)').fill('50');
+  await page.getByLabel('Price per Bag (€ optional)').fill('3');
+
+  const litres = page.locator('#soil-stats-output');
+  const shopping = page.locator('#soil-custom-summary');
+  await expect(litres.getByTitle('1,901 L', { exact: true })).toBeVisible();
+  await expect(shopping).toContainText('39 bags');
+  await expect(shopping).toContainText('€117');
+
+  await page.getByLabel('Settling +%').selectOption('0');
+  await expect(litres.getByTitle('1,728 L', { exact: true })).toBeVisible();
+  await expect(shopping).toContainText('35 bags');
+  await expect(shopping).toContainText('€105');
+});
+
+test('preserves string values in XML conversion when scalar parsing is off', async ({ page }) => {
+  await page.goto('/#jsonsort');
+  await page.getByRole('tab', { name: 'XML → JSON' }).click();
+  await page.locator('#xml-input').fill('<order number="0012"><paid>false</paid><items>3</items></order>');
+  await page.locator('#xml-indent').selectOption('0');
+  const output = page.locator('#xml-output');
+  await expect(output).toHaveValue('{"order":{"@number":"0012","paid":false,"items":3}}');
+
+  await page.getByLabel('Parse Numbers / Booleans').uncheck();
+  await page.locator('#xml-prefix').selectOption('_');
+  await expect(output).toHaveValue('{"order":{"_number":"0012","paid":"false","items":"3"}}');
+});
