@@ -4,6 +4,8 @@ import {
   calculateReverseSla,
   calculateSlaBreakdown,
   compareSlas,
+  classifyNines,
+  formatUptimePct,
   formatSlaDuration,
   parseDurationString,
 } from '../src/shared/sla.ts';
@@ -63,5 +65,35 @@ describe('sla calculator & /api/sla', () => {
 
     const badRes = await app.fetch(new Request('http://localhost/api/sla?pct=150'));
     expect(badRes.status).toBe(400);
+  });
+});
+
+describe('SLA boundaries', () => {
+  it('handles equal, perfect and reversed comparisons', () => {
+    expect(compareSlas(99, 99).multiplierLabel).toBe('Equal downtime');
+    expect(compareSlas(99, 99).intervals.every(({ betterTarget }) => betterTarget === 'equal')).toBe(true);
+    expect(compareSlas(100, 99).multiplierLabel).toBe('SLA A allows 0 downtime');
+    expect(compareSlas(99, 100).multiplierLabel).toBe('SLA B allows 0 downtime');
+    expect(compareSlas(99.99, 99.9).multiplierLabel).toBe('SLA A allows 10x less downtime');
+  });
+
+  it('formats the extremes and sub-millisecond intervals', () => {
+    expect(formatSlaDuration(-1)).toBe('--');
+    expect(formatSlaDuration(0)).toBe('0s');
+    expect(formatSlaDuration(0.0001)).toBe('<1ms');
+    expect(formatUptimePct(0)).toBe('0%');
+    expect(formatUptimePct(100)).toBe('100%');
+    expect(classifyNines(90)).toBe('One Nine (90%)');
+    expect(classifyNines(89.99)).toBe('Below 90%');
+    expect(classifyNines(99.9999)).toBe('Six Nines+ (99.9999%)');
+  });
+
+  it('validates custom periods and caps downtime at the reporting boundary', () => {
+    expect(calculateReverseSla(0, { customDays: 2 })).toMatchObject({ periodLabel: 'Custom (2d)', periodSeconds: 172_800, uptimePercentage: 100 });
+    expect(calculateReverseSla(172_801, { customDays: 2 })).toMatchObject({ uptimePercentage: 0, downtimePercentage: 100, highestTierMet: 'Below 99%' });
+    expect(() => calculateReverseSla(-1)).toThrow(/positive/);
+    expect(() => calculateReverseSla(0, { customDays: 0 })).toThrow(/greater than zero/);
+    expect(parseDurationString('1d 250ms')).toBe(86_400.25);
+    expect(() => parseDurationString('  ')).toThrow(/Enter a downtime duration/);
   });
 });
