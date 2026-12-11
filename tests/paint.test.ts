@@ -69,3 +69,19 @@ describe('paint calculator', () => {
     expect(rec5.leftoverLitres).toBeCloseTo(0.2, 2);
   });
 });
+
+describe('paint tin purchasing trade-offs', () => {
+  it('accepts half a litre of additional paint when it replaces two tins', () => {
+    // 4.5 L takes three tins (2.5 + 1 + 1); a single 5 L tin reduces handling.
+    expect(recommendOptimalTins(4.4)).toEqual({
+      items: [{ sizeLitres: 5, count: 1 }], totalLitres: 5, leftoverLitres: 0.6,
+    });
+  });
+
+  it('keeps the lower purchase volume when a larger tin would save only one tin', () => {
+    // 2 L takes two 1 L tins; a single 2.5 L tin saves only one container.
+    expect(recommendOptimalTins(1.9)).toEqual({
+      items: [{ sizeLitres: 1, count: 2 }], totalLitres: 2, leftoverLitres: 0.1,
+    });
+  });
+});
