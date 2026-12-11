@@ -26,12 +26,12 @@
     "@prisma/composer-prisma-cloud": "^0.40.0",
     "bcryptjs": "^3.0.3",
     "leaflet": "^1.9.4",
-    "lucide": "^1.88.0",
+    "lucide": "^1.89.0",
     "oui-data": "^2.1.74",
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.62.1",
+    "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "^1.4.5",
     "@types/leaflet": "^1.9.23",
@@ -44,7 +44,7 @@
     "prisma": "^8.0.0-rc.36",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }
