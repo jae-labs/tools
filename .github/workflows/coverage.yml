@@ -13,7 +13,7 @@ concurrency:
 jobs:
   publish-coverage:
     name: Publish coverage
-    uses: jae-labs/.github/.github/workflows/reusable-ci-vitest-coverage.yml@main
+    uses: jae-labs/.github/.github/workflows/reusable-ops-vitest-coverage.yml@main
     permissions:
       contents: read
       id-token: write
