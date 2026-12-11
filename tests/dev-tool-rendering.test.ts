@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  mountDataConvertTool, mountDiffTool, mountHtmlHexTool, mountMarkdownTool,
+  mountChmodTool, mountDataConvertTool, mountDiffTool, mountHtmlHexTool, mountMarkdownTool, mountUuidTool,
 } from '../src/client/tools/dev-tools.ts';
 
 function decodeMarkup(value: string): string {
@@ -164,5 +164,52 @@ describe('developer tool rendering', () => {
     expect(clipboard).toHaveBeenLastCalledWith(expect.stringMatching(/-+: \|/));
     controls.querySelectorAll('[data-md-tab]')[0].fire('click');
     expect(field('md-editor').value).toBe('# Colors\n\n**Blue** and green.');
+  });
+});
+
+describe('ID generator and permissions calculator controls', () => {
+  it('decodes an embedded UUIDv7 timestamp and clears stale results', () => {
+    const { field } = mount(mountUuidTool);
+    field('id-decode-input').fire('input', '00000000-0000-7000-8000-000000000000');
+    expect(field('id-decode-result').textContent).toBe('UUIDV7 Timestamp: 1970-01-01T00:00:00.000Z (0 ms)');
+
+    field('id-decode-input').fire('input', 'not-an-id');
+    expect(field('id-decode-result').textContent).toBe('Not a valid UUIDv7 or ULID.');
+    field('id-decode-input').fire('input', ' ');
+    expect(field('id-decode-result').textContent).toBe('');
+  });
+
+  it('applies NanoID length and count limits and copies the displayed result', () => {
+    const { controls, output, clipboard, field } = mount(mountUuidTool);
+    controls.querySelectorAll('[data-id-kind]').find((node) => node.dataset.idKind === 'nanoid')?.fire('click');
+    field('id-count-input').fire('change', '-2');
+    field('id-nano-len').fire('change', '2');
+    field('id-regen-btn').fire('click');
+
+    expect(output.innerHTML).toContain('Generated NANOID (1)');
+    field('id-copy-all').fire('click');
+    const copied = clipboard.mock.calls[0][0];
+    expect(copied).toMatch(/^[A-Za-z0-9_-]{4}$/);
+    expect(output.innerHTML).toContain(`>${copied}</code>`);
+  });
+
+  it('updates the displayed permission commands without accepting an invalid mode', () => {
+    const { output, clipboard, field } = mount(mountChmodTool);
+    field('chmod-path-input').fire('change', 'notes.txt');
+    field('tool-primary-input').fire('input', '640');
+    expect(output.innerHTML).toContain('chmod 640 notes.txt');
+    expect(output.innerHTML).toContain('chmod u=rw,g=r,o= notes.txt');
+
+    field('tool-primary-input').fire('input', '999');
+    expect(output.innerHTML).toContain('chmod 640 notes.txt');
+    expect(output.innerHTML).not.toContain('chmod 999');
+
+    field('chmod-rec').checked = true;
+    field('chmod-rec').fire('change');
+    const command = 'chmod -R 640 notes.txt';
+    const copy = output.querySelectorAll('[data-copy-cmd]').find((node) => node.dataset.copyCmd === command);
+    expect(copy).toBeDefined();
+    copy!.fire('click');
+    expect(clipboard).toHaveBeenCalledWith(command);
   });
 });
