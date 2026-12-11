@@ -232,3 +232,28 @@ test('ignores JSON key order while still showing changed values', async ({ page 
   await expect(page.getByText('"size": 3', { exact: true })).toBeVisible();
   await expect(page.getByText('"size": 4', { exact: true })).toBeVisible();
 });
+
+test('opens ancestors of a nested JSON match and preserves its exact path', async ({ page }) => {
+  await page.goto('/#jsonbrowser');
+  await page.getByPlaceholder('Paste any JSON object or array here...')
+    .fill('{"inventory":[{"item.name":"pear"},{"item.name":"plum"}]}');
+  await page.getByRole('button', { name: 'COLLAPSE ALL' }).click();
+  const item = page.getByRole('button', { name: /item\.name.*"plum"/ });
+  await expect(item).toHaveCount(0);
+
+  await page.getByPlaceholder('Search keys or values in tree...').fill('plum');
+  await expect(page.getByText('1 match', { exact: true })).toBeVisible();
+  await item.click();
+  await expect(page.locator('#jb-selected-path')).toHaveText('$.inventory[1]["item.name"]');
+});
+
+test('shows the next weekday runs in UTC after the Friday slot has passed', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-03-06T14:15:30Z'));
+  await page.goto('/#cron');
+  await page.getByRole('button', { name: 'Weekdays', exact: true }).click();
+  const rows = page.getByRole('row');
+  const firstRun = rows.filter({ has: page.getByRole('cell', { name: '#1', exact: true }) });
+  const secondRun = rows.filter({ has: page.getByRole('cell', { name: '#2', exact: true }) });
+  await expect(firstRun).toContainText('2026-03-09 14:15:00 UTC');
+  await expect(secondRun).toContainText('2026-03-10 14:15:00 UTC');
+});
