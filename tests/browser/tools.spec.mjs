@@ -148,3 +148,45 @@ test('interprets an explicit millisecond timestamp and parses a UTC date back', 
   await expect(page.locator('#tool-output')).toContainText('PARSED DATE · SECONDS');
   await expect(page.getByText('1970-01-01T00:00:02.000Z', { exact: true })).toBeVisible();
 });
+
+test('opens the URL inspector deep link and preserves an encoded space through swap', async ({ page }) => {
+  await page.goto('/#url');
+  const input = page.locator('#url-input');
+  const output = page.locator('#url-output');
+  await expect(input).toBeVisible();
+
+  await page.getByLabel('Space ↔ +').check();
+  await input.fill('blue & green');
+  await expect(output).toHaveValue('blue+%26+green');
+  await page.getByRole('button', { name: /SWAP/ }).click();
+  await expect(input).toHaveValue('blue+%26+green');
+  await expect(output).toHaveValue('blue & green');
+
+  await input.focus();
+  await page.keyboard.press('Escape');
+  await expect(input).not.toBeFocused();
+  await expect(input).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('textbox', { name: 'Fuzzy search tools' })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+});
+
+test('updates a workday estimate when a custom holiday is added or ignored', async ({ page }) => {
+  await page.goto('/#days');
+  await page.locator('#days-start').fill('2026-03-06');
+  await page.locator('#tool-primary-input').fill('2');
+  await page.locator('#days-hours').fill('6');
+  const result = page.locator('#tool-output');
+  await expect(result).toContainText('2026-03-10');
+  await expect(result).toContainText('12 h @ 6h/d');
+  await expect(result).toContainText('2 wknd · 0 hol');
+
+  await page.locator('#days-custom').fill('2026-03-09');
+  await expect(result).toContainText('2026-03-11');
+  await expect(result).toContainText('2 wknd · 1 hol');
+  await expect(result.getByRole('cell', { name: 'Custom Holiday', exact: true })).toBeVisible();
+
+  await page.locator('#days-skip-holidays').uncheck();
+  await expect(result).toContainText('2026-03-10');
+  await expect(result).toContainText('2 wknd · 0 hol');
+});
