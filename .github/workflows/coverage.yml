@@ -1,0 +1,21 @@
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-coverage:
+    name: Publish coverage
+    uses: jae-labs/.github/.github/workflows/reusable-ci-vitest-coverage.yml@main
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      package-manager: npm
