@@ -46,7 +46,7 @@ describe('XML conversion', () => {
 });
 
 describe('text codec edge cases', () => {
-  it('keeps duplicate query values in order and decodes fragment parameters', () => {
+  it('keeps duplicate query values in order and decodes form spacing', () => {
     expect(inspectUrlQuery('?tag=one&tag=two+words&empty=')).toEqual({
       isFullUrl: false,
       params: [
@@ -57,6 +57,16 @@ describe('text codec edge cases', () => {
     });
     expect(inspectUrlQuery('not a query')).toEqual({ isFullUrl: false, params: [] });
     expect(inspectUrlQuery('  ')).toEqual({ isFullUrl: false, params: [] });
+  });
+
+  it('preserves the fragment without treating its contents as query parameters', () => {
+    expect(inspectUrlQuery('https://example.test/items?tag=one&tag=two#section?tag=ignored')).toEqual({
+      isFullUrl: true,
+      origin: 'https://example.test',
+      pathname: '/items',
+      hash: '#section?tag=ignored',
+      params: [{ key: 'tag', value: 'one' }, { key: 'tag', value: 'two' }],
+    });
   });
 
   it('preserves reserved separators when decoding a URI', () => {
