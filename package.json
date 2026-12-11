@@ -16,7 +16,8 @@
     "test:coverage": "vitest run --coverage",
     "check": "npm run lint && npm run typecheck && npm run test:run && npm run build",
     "deploy": "npm run check && npx prisma deploy",
-    "deploy:all": "node scripts/deploy-all.mjs"
+    "deploy:all": "node scripts/deploy-all.mjs",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@fontsource-variable/fira-code": "^5.3.1",
@@ -30,6 +31,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.62.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "^1.4.5",
     "@types/leaflet": "^1.9.23",
