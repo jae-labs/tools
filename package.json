@@ -39,6 +39,7 @@
     "@types/three": "^0.187.0",
     "@vitest/coverage-v8": "5.1.2",
     "esbuild": "^0.28.2",
+    "happy-dom": "21.0.4",
     "oxlint": "^1.97.0",
     "prisma": "^8.0.0-rc.36",
     "tailwindcss": "^4.3.5",
