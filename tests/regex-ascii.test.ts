@@ -113,3 +113,16 @@ describe('ascii art builder', () => {
     expect(shadow.art).toContain('█');
   });
 });
+
+describe('ASCII art export', () => {
+  it('wraps a framed glyph in a complete HTML comment', () => {
+    const result = buildAsciiArt('!', { style: 'cyber', frame: 'single', commentPrefix: 'html' });
+    const rows = ['<!--', '  ┌───┐', '  │ ▓ │', '  │ ▓ │', '  │ ▓ │', '  │   │', '  │ ▓ │', '  └───┘', '-->'];
+    expect(result).toEqual({ art: rows.join('\n'), lines: 9, columns: 7, characterCount: 64 });
+  });
+
+  it('renders an unsupported Unicode code point as one fallback glyph', () => {
+    const result = buildAsciiArt('🍐', { style: 'banner', fillChar: ' ' });
+    expect(result).toEqual({ art: '###\n# #\n# #\n# #\n###', lines: 5, columns: 3, characterCount: 19 });
+  });
+});
