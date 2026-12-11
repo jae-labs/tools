@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "check": "npm run lint && npm run typecheck && npm run test:run && npm run build",
     "deploy": "npm run check && npx prisma deploy",
     "deploy:all": "node scripts/deploy-all.mjs"
@@ -34,6 +35,7 @@
     "@types/leaflet": "^1.9.23",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
+    "@vitest/coverage-v8": "5.1.2",
     "esbuild": "^0.28.2",
     "oxlint": "^1.97.0",
     "prisma": "^8.0.0-rc.36",
