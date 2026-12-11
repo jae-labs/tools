@@ -16,18 +16,18 @@ describe('regex tester & explainer', () => {
     const res = evaluateRegex(
       '(?<proto>https?)://(?<host>[a-z.]+)',
       'gi',
-      'Visit https://justanother.engineer and http://example.org.',
+      'Visit https://example.test and http://example.org.',
       '$<proto>->$1:$<host>',
     );
 
     expect(res.matchCount).toBe(2);
     expect(res.truncated).toBe(false);
-    expect(res.matches[0]?.value).toBe('https://justanother.engineer');
+    expect(res.matches[0]?.value).toBe('https://example.test');
     expect(res.matches[0]?.groups).toEqual([
       { index: 1, name: 'proto', value: 'https' },
-      { index: 2, name: 'host', value: 'justanother.engineer' },
+      { index: 2, name: 'host', value: 'example.test' },
     ]);
-    expect(res.replaced).toBe('Visit https->https:justanother.engineer and http->http:example.org.');
+    expect(res.replaced).toBe('Visit https->https:example.test and http->http:example.org.');
   });
 
   it('prevents infinite loops on zero-length matches and reports invalid syntax', () => {

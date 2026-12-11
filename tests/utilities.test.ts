@@ -11,11 +11,11 @@ import { convertXmlToJson } from '../src/shared/xml2json.ts';
 
 describe('url encode / decode utilities', () => {
   it('encodes, decodes, and inspects query parameters', () => {
-    const raw = 'https://tools.justanother.engineer/?q=hello world&env=prod';
+    const raw = 'https://tools.example.test/?q=hello world&env=prod';
     expect(encodeUrlValue('hello world & tools')).toBe('hello%20world%20%26%20tools');
     expect(encodeUrlValue('hello world', { formSpace: true })).toBe('hello+world');
     expect(decodeUrlValue('hello+world', { formSpace: true })).toBe('hello world');
-    expect(encodeUrlValue(raw, { mode: 'uri' })).toBe('https://tools.justanother.engineer/?q=hello%20world&env=prod');
+    expect(encodeUrlValue(raw, { mode: 'uri' })).toBe('https://tools.example.test/?q=hello%20world&env=prod');
 
     const parsed = inspectUrlQuery(raw);
     expect(parsed.isFullUrl).toBe(true);
@@ -30,7 +30,7 @@ describe('url encode / decode utilities', () => {
 
 describe('base64 utf-8 utilities', () => {
   it('handles UTF-8 strings, URL-safe encoding, padding stripping, and invalid inputs', () => {
-    const original = 'justanother.engineer ⚡ café';
+    const original = 'example.test ⚡ café';
     const b64 = encodeBase64Utf8(original);
     expect(decodeBase64Utf8(b64).text).toBe(original);
 
