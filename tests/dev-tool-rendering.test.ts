@@ -1,0 +1,168 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  mountDataConvertTool, mountDiffTool, mountHtmlHexTool, mountMarkdownTool,
+} from '../src/client/tools/dev-tools.ts';
+
+function decodeMarkup(value: string): string {
+  return value.replaceAll('&quot;', '"').replaceAll('&#39;', "'")
+    .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+}
+
+class ElementStub {
+  value = '';
+  checked = false;
+  textContent = '';
+  dataset: Record<string, string> = {};
+  private markup = '';
+  private nodes = new Map<string, ElementStub>();
+  private listeners = new Map<string, (event: { currentTarget: ElementStub }) => void>();
+
+  get innerHTML() { return this.markup; }
+  set innerHTML(markup: string) {
+    this.markup = markup;
+    this.nodes.clear();
+  }
+
+  addEventListener(event: string, handler: (event: { currentTarget: ElementStub }) => void) {
+    this.listeners.set(event, handler);
+  }
+
+  fire(event: string, value = this.value) {
+    this.value = value;
+    const listener = this.listeners.get(event);
+    if (!listener) throw new Error('Unbound input: ' + event);
+    listener({ currentTarget: this });
+  }
+
+  byId(id: string): ElementStub | null {
+    if (!this.markup.includes('id="' + id + '"')) return null;
+    const existing = this.nodes.get(id);
+    if (existing) return existing;
+    const node = new ElementStub();
+    const text = this.markup.match(new RegExp('<textarea id="' + id + '"[^>]*>([\\s\\S]*?)</textarea>'));
+    const selected = this.markup.match(new RegExp('<select id="' + id + '"[^>]*>([\\s\\S]*?)</select>'));
+    node.value = decodeMarkup(text?.[1] ??
+      selected?.[1].match(/<option value="([^"]*)" selected>/)?.[1] ?? '');
+    this.nodes.set(id, node);
+    return node;
+  }
+
+  querySelectorAll(selector: string): ElementStub[] {
+    const attr = selector.slice(1, -1);
+    const key = attr.slice(5).replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+    return [...this.markup.matchAll(new RegExp(attr + '="([^"]+)"', 'g'))].map(([, value]) => {
+      const tag = attr + '=' + value;
+      const node = this.nodes.get(tag) ?? new ElementStub();
+      node.dataset[key] = value;
+      this.nodes.set(tag, node);
+      return node;
+    });
+  }
+}
+
+function mount(render: (controls: HTMLElement, output: HTMLElement) => void) {
+  const controls = new ElementStub();
+  const output = new ElementStub();
+  const find = (id: string) => controls.byId(id) ?? output.byId(id);
+  vi.stubGlobal('document', { getElementById: find });
+  const clipboard = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText: clipboard } });
+  vi.useFakeTimers();
+  render(controls as unknown as HTMLElement, output as unknown as HTMLElement);
+  return {
+    controls,
+    output,
+    clipboard,
+    field(id: string) {
+      const element = find(id);
+      if (!element) throw new Error('Control not visible: ' + id);
+      return element;
+    },
+  };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('developer tool rendering', () => {
+  it('updates diff counts for whitespace handling and swaps the two inputs', () => {
+    const { output, field } = mount(mountDiffTool);
+    field('diff-left').fire('input', 'first\nA & B');
+    field('diff-right').fire('input', 'first \nC & D');
+    expect(output.innerHTML).toContain('+2 added');
+    field('diff-ignore-ws').checked = true;
+    field('diff-ignore-ws').fire('input');
+    expect(output.innerHTML).toContain('+1 added');
+    expect(output.innerHTML).toContain('1 unchanged');
+    expect(output.innerHTML).toContain('C &amp; D');
+    field('diff-swap-btn').fire('click');
+    expect(field('diff-left').value).toBe('first \nC & D');
+    expect(field('diff-right').value).toBe('first\nA & B');
+    field('diff-right').fire('input', 'first\nC & D');
+    expect(output.innerHTML).toContain('Inputs are identical');
+  });
+
+  it('converts and copies structured data, swaps the formats and reports invalid input', () => {
+    const { output, field, clipboard } = mount(mountDataConvertTool);
+    field('dc-input').fire('input', '{"color":"blue","count":2}');
+    expect(output.innerHTML).toContain('YAML Output');
+    expect(output.innerHTML).toContain('color: blue');
+    field('dc-copy').fire('click');
+    expect(clipboard).toHaveBeenLastCalledWith(expect.stringContaining('count: 2'));
+    field('dc-swap').fire('click');
+    expect(field('dc-input').value).toContain('color: blue');
+    expect(output.innerHTML).toContain('JSON Output');
+    expect(output.innerHTML).toContain('&quot;count&quot;: 2');
+    field('dc-to').fire('change', 'toml');
+    expect(output.innerHTML).toContain('TOML Output');
+    field('dc-from').fire('change', 'json');
+    field('dc-input').fire('input', '{"unfinished"');
+    expect(output.innerHTML).toContain('[ERROR]');
+  });
+
+  it('encodes and decodes UTF-8 and does not present invalid hex as a result', () => {
+    const { controls, output, field, clipboard } = mount(mountHtmlHexTool);
+    field('hh-input').fire('input', 'red & blue');
+    expect(output.innerHTML).toContain('red &amp;amp; blue');
+    field('hh-copy').fire('click');
+    expect(clipboard).toHaveBeenCalledWith('red &amp; blue');
+    controls.querySelectorAll('[data-hh-dir]')[1].fire('click');
+    field('hh-input').fire('input', 'red &amp; blue');
+    expect(output.innerHTML).toContain('red &amp; blue');
+    controls.querySelectorAll('[data-hh-mode]')[1].fire('click');
+    field('hh-input').fire('input', 'c3 a9');
+    expect(output.innerHTML).toContain('é');
+    field('hh-input').fire('input', 'zz');
+    expect(output.innerHTML).toContain('Invalid hex string');
+    expect(output.innerHTML).not.toContain('hh-copy');
+    controls.querySelectorAll('[data-hh-dir]')[0].fire('click');
+    field('hh-input').fire('input', 'é');
+    expect(output.innerHTML).toContain('c3 a9');
+  });
+
+  it('syncs edited Markdown and preserves table changes through adding rows or columns', () => {
+    const { controls, output, field, clipboard } = mount(mountMarkdownTool);
+    field('md-editor').fire('input', '# Colors\n\n**Blue** and green.');
+    expect(field('md-preview-pane').innerHTML).toMatch(/<strong[^>]*>Blue<\/strong>/);
+    field('md-copy-html').fire('click');
+    expect(clipboard).toHaveBeenLastCalledWith(expect.stringMatching(/<strong[^>]*>Blue<\/strong>/));
+    controls.querySelectorAll('[data-md-tab]')[1].fire('click');
+    expect(output.innerHTML).toContain('Generated GFM Table');
+
+    controls.querySelectorAll('[data-tb-head]')[0].fire('input', 'Path');
+    controls.querySelectorAll('[data-tb-align]')[0].fire('change', 'right');
+    controls.querySelectorAll('[data-tb-cell]')[0].fire('input', 'Alpha|Beta');
+    field('tb-add-row').fire('click');
+    field('tb-add-col').fire('click');
+    expect(output.innerHTML).toContain('Path');
+    expect(output.innerHTML).toContain('Col 4');
+    expect(output.innerHTML).toContain('Alpha\\|Beta');
+    expect(controls.querySelectorAll('[data-tb-cell]')).toHaveLength(16);
+    field('tb-copy-md').fire('click');
+    expect(clipboard).toHaveBeenLastCalledWith(expect.stringMatching(/-+: \|/));
+    controls.querySelectorAll('[data-md-tab]')[0].fire('click');
+    expect(field('md-editor').value).toBe('# Colors\n\n**Blue** and green.');
+  });
+});
