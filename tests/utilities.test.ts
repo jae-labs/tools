@@ -98,3 +98,32 @@ describe('crontab converter', () => {
     expect(() => parseCronExpression('* * *')).toThrow(/Expected 5 cron fields/i);
   });
 });
+
+describe('cron scheduling edge cases', () => {
+  const from = new Date('2026-01-30T23:59:30Z');
+
+  it.each([
+    ['', /Enter a 5-field/],
+    ['xx * * * *', /Invalid cron token/],
+    ['60 * * * *', /out of range/],
+    ['*/0 * * * *', /Invalid step/],
+    ['*/2/3 * * * *', /Invalid step syntax/],
+    ['1-2-3 * * * *', /Invalid range/],
+    ['10-5 * * * *', /exceeds end/],
+  ] as const)('rejects invalid input %s', (input, message) => {
+    expect(() => parseCronExpression(input, 1, from)).toThrow(message);
+  });
+
+  it('normalizes Sunday alias and uses either restricted day field', () => {
+    const result = parseCronExpression('0 0 3 FEB 7', 2, from);
+    expect(result.fields.dayOfWeek.values).toEqual([0]);
+    expect(result.nextRuns).toEqual(['2026-02-01T00:00:00.000Z', '2026-02-03T00:00:00.000Z']);
+  });
+
+  it('handles stepped lists and jumps through disallowed hours', () => {
+    const result = parseCronExpression('5/20,25  */2 * * *', 3, from);
+    expect(result.fields.minute.values).toEqual([5, 25, 45]);
+    expect(result.nextRuns).toEqual(['2026-01-31T00:05:00.000Z', '2026-01-31T00:25:00.000Z', '2026-01-31T00:45:00.000Z']);
+    expect(parseCronExpression('15 */2 * * *', 1, from).nextRuns[0]).toBe('2026-01-31T00:15:00.000Z');
+  });
+});

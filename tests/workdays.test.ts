@@ -5,6 +5,7 @@ import {
   formatIsoDateUtc,
   getEasterSundayUtc,
   getHolidaysForYear,
+  parseIsoDateUtc,
 } from '../src/shared/workdays.ts';
 
 describe('working days & date calculator', () => {
@@ -94,5 +95,45 @@ describe('working days & date calculator', () => {
     expect(diff.holidaysCount).toBe(1);
     expect(diff.workingDays).toBe(4);
     expect(diff.totalWorkHours).toBe(32);
+  });
+});
+
+describe('workday calendar edge cases', () => {
+  it.each([
+    [2026, 'DE', '2026-10-03', 'Tag der Deutschen Einheit'],
+    [2026, 'BR', '2026-09-07', 'Independência do Brasil'],
+    [2026, 'CA', '2026-07-01', 'Canada Day'],
+    [2025, 'NL', '2025-04-26', 'Koningsdag'],
+    [2026, 'ES', '2026-10-12', 'Fiesta Nacional de España'],
+    [2026, 'AU', '2026-01-26', 'Australia Day'],
+    [2026, 'JP', '2026-05-05', "Children's Day"],
+    [2027, 'US', '2027-07-05', 'Independence Day'],
+    [2026, 'GB', '2026-12-28', 'Boxing Day (Substitute Day)'],
+  ] as const)('uses the %s %s calendar for %s', (year, country, date, holiday) => {
+    expect(getHolidaysForYear(year, country).get(date)).toBe(holiday);
+  });
+
+  it('only includes custom holidays in the requested year', () => {
+    expect([...getHolidaysForYear(2026, 'NONE', [' 2026-08-03 ', '2027-08-03', ' '])])
+      .toEqual([['2026-08-03', 'Custom Holiday']]);
+  });
+
+  it('validates UTC dates and rejects bounds that would require excessive iteration', () => {
+    expect(formatIsoDateUtc(parseIsoDateUtc('2028-02-29'))).toBe('2028-02-29');
+    expect(() => parseIsoDateUtc('29/02/2028')).toThrow(/YYYY-MM-DD/);
+    expect(() => parseIsoDateUtc('2026-02-29')).toThrow(/out of bounds/);
+    const options = { startDate: '2026-01-01', countryCode: 'NONE', skipWeekends: false, skipHolidays: false } as const;
+    expect(() => calculateWorkdaysOffset({ ...options, direction: 'forward', unit: 'days', amount: -1 })).toThrow(/positive/);
+    expect(() => calculateWorkdaysOffset({ ...options, direction: 'forward', unit: 'days', amount: 50_001 })).toThrow(/50,000/);
+    expect(() => calculateWorkdaysDiff({ ...options, endDate: '2200-01-01' })).toThrow(/50,000/);
+  });
+
+  it('handles reverse ranges and custom work hours without counting the starting day', () => {
+    const result = calculateWorkdaysDiff({
+      startDate: '2026-08-05', endDate: '2026-08-02', countryCode: 'NONE',
+      skipWeekends: true, skipHolidays: true, customHolidayDates: ['2026-08-03'], hoursPerDay: 6.5,
+    });
+    expect(result).toMatchObject({ isInverted: true, startDate: '2026-08-02', endDate: '2026-08-05', workingDays: 2, totalWorkHours: 13 });
+    expect(result.holidaysInRange).toEqual([{ date: '2026-08-03', name: 'Custom Holiday', weekday: 'Monday', wasWeekend: false }]);
   });
 });
