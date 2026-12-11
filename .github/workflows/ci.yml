@@ -22,10 +22,18 @@ jobs:
       package-manager: npm
       make-target: ci
 
+  browser-tests:
+    name: Browser Tests
+    uses: jae-labs/.github/.github/workflows/reusable-ci-browser.yml@main
+    permissions:
+      contents: read
+    with:
+      package-manager: npm
+
   ci-gate:
     name: CI Gate
     if: ${{ always() }}
-    needs: [shared-ci]
+    needs: [shared-ci, browser-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -35,9 +43,11 @@ jobs:
         with:
           expected: >-
             {
+              "browser-tests": "success",
               "shared-ci": "success"
             }
           actual: >-
             {
+              "browser-tests": "${{ needs.browser-tests.result }}",
               "shared-ci": "${{ needs.shared-ci.result }}"
             }
