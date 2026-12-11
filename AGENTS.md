@@ -19,7 +19,9 @@
 - Always run `npm run build` before `prisma dev` or `prisma deploy`.
 - All server-side network probes must validate targets and block private, loopback, link-local, and reserved IPs to prevent SSRF.
 - All code changes must go through a pull request with passing CI checks; merge only after CI passes.
-- Every time code changes, scan and update affected docs, tests, and CI workflows in the same change.
+- Update affected docs and CI workflows in the same change when needed.
+- Keep tests aligned with behavior changes. Add tests for new behavior, update tests when behavior changes, and remove tests for deleted behavior while keeping coverage for behavior that remains.
+- Use synthetic fixtures, assert observable outcomes, and run the relevant tests before submitting changes.
 
 ## Engineering Principles & Org Standards
 
