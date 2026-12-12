@@ -26,6 +26,10 @@ function normalizeForCompare(line: string, ignoreWhitespace: boolean): string {
   return ignoreWhitespace ? line.trim().replace(/\s+/g, ' ') : line;
 }
 
+function splitDiffLines(text: string): string[] {
+  return text === '' ? [] : text.replace(/\r\n/g, '\n').split('\n');
+}
+
 export function computeLineDiff(leftRaw: string, rightRaw: string, options: DiffOptions = {}): DiffResult {
   let left = leftRaw;
   let right = rightRaw;
@@ -37,8 +41,8 @@ export function computeLineDiff(leftRaw: string, rightRaw: string, options: Diff
     right = sortedRight.formatted;
   }
 
-  const a = left.replace(/\r\n/g, '\n').split('\n');
-  const b = right.replace(/\r\n/g, '\n').split('\n');
+  const a = splitDiffLines(left);
+  const b = splitDiffLines(right);
   const ignoreWs = Boolean(options.ignoreWhitespace);
 
   // LCS DP table (capped cleanly for typical text/JSON inputs)
