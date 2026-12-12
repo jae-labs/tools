@@ -34,6 +34,15 @@ it('uses a bounded color-pad drag and stops changing the selection on cancel', (
   bounds.mockRestore();
 });
 
+it('does not show a large-text pass when black-on-gray contrast only rounds up to 3', () => {
+  openTool('#color');
+  edit('#tool-primary-input', '#595959');
+  expect(field('#color-contrast-black').textContent).toBe('Aa #000 · 2.99:1 Fail');
+
+  edit('#tool-primary-input', '#5A5A5A');
+  expect(field('#color-contrast-black').textContent).toBe('Aa #000 · 3.04:1 AA+');
+});
+
 it('preserves transparency when the native picker changes only RGB', () => {
   openTool('#color');
   edit('#color-alpha-slider', '40');

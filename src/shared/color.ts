@@ -306,6 +306,21 @@ function relativeLuminance(r: number, g: number, b: number): number {
   return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
 }
 
+const CONTRAST_THRESHOLDS = [3, 4.5, 7] as const;
+const [AA_LARGE, AA_NORMAL, AAA_NORMAL] = CONTRAST_THRESHOLDS;
+
+export function checkContrastRatio(rawRatio: number): ContrastCheck {
+  const roundedRatio = Math.round(rawRatio * 100) / 100;
+  const roundsIntoPass = CONTRAST_THRESHOLDS.some((threshold) => rawRatio < threshold && roundedRatio >= threshold);
+  return {
+    // When rounding would display a cutoff the actual ratio misses, round down instead.
+    ratio: roundsIntoPass ? Math.floor(rawRatio * 100) / 100 : roundedRatio,
+    aaNormal: rawRatio >= AA_NORMAL,
+    aaLarge: rawRatio >= AA_LARGE,
+    aaaNormal: rawRatio >= AAA_NORMAL,
+  };
+}
+
 export function checkContrast(
   fg: { r: number; g: number; b: number },
   bg: { r: number; g: number; b: number },
@@ -314,13 +329,7 @@ export function checkContrast(
   const l2 = relativeLuminance(bg.r, bg.g, bg.b);
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
-  const ratio = Math.round(((lighter + 0.05) / (darker + 0.05)) * 100) / 100;
-  return {
-    ratio,
-    aaNormal: ratio >= 4.5,
-    aaLarge: ratio >= 3,
-    aaaNormal: ratio >= 7,
-  };
+  return checkContrastRatio((lighter + 0.05) / (darker + 0.05));
 }
 
 export function buildHarmonyPalette(raw: RgbaColor): SwatchItem[] {

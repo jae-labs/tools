@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildHarmonyPalette,
   checkContrast,
+  checkContrastRatio,
   formatColorOutputs,
   hslToRgb,
   hsvToRgb,
@@ -59,6 +60,29 @@ describe('color utilities', () => {
     expect(same.ratio).toBe(1);
     expect(same.aaLarge).toBe(false);
   });
+
+  it.each([
+    [0, 89, 2.99, 'aaLarge'],
+    [7, 119, 4.49, 'aaNormal'],
+    [36, 174, 6.99, 'aaaNormal'],
+  ] as const)('does not round contrast from gray %i to %i into a pass', (dark, light, display, grade) => {
+    const gray = (value: number) => ({ r: value, g: value, b: value });
+    const below = checkContrast(gray(dark), gray(light));
+    expect(below[grade]).toBe(false);
+    expect(below.ratio).toBe(display);
+    expect(checkContrast(gray(dark), gray(light + 1))[grade]).toBe(true);
+  });
+
+  it.each([[3, 'aaLarge'], [4.5, 'aaNormal'], [7, 'aaaNormal']] as const)(
+    'accepts the exact %f:1 cutoff and retains ordinary rounding above it',
+    (threshold, grade) => {
+      expect(checkContrastRatio(threshold)[grade]).toBe(true);
+      expect(checkContrastRatio(threshold).ratio).toBe(threshold);
+      const above = checkContrastRatio(threshold + 0.006);
+      expect(above[grade]).toBe(true);
+      expect(above.ratio).toBeCloseTo(threshold + 0.01, 10);
+    },
+  );
 
   it('builds a 6-swatch harmony palette', () => {
     const swatches = buildHarmonyPalette({ r: 0, g: 255, b: 255, a: 1 });
