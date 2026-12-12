@@ -235,7 +235,7 @@ import {
   mountSmtpTool,
   mountTlsTool,
 } from './tools/security-tools.ts';
-import { mountTabbedTool } from './tools/ui-helpers.ts';
+import { apiGet, copyText, escapeHtml, mountTabbedTool, showError } from './tools/ui-helpers.ts';
 
 type ToolId =
   | 'myip'
@@ -823,15 +823,6 @@ let activeAbort: AbortController | null = null;
 let activeSpeedCleanup: (() => void) | null = null;
 let activeToolCleanup: (() => void) | null = null;
 
-function escapeHtml(str: string): string {
-  return str
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
 function renderIconSvg(icon: typeof Activity, size = 16, className = ''): string {
   const el = createElement(icon, { width: size, height: size, class: className });
   return el.outerHTML;
@@ -892,21 +883,6 @@ function bindCopyButtons(container: HTMLElement, jsonPayload?: unknown): void {
   }
 }
 
-async function copyText(text: string, button: HTMLElement, originalLabel: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    button.textContent = 'COPIED';
-    setTimeout(() => {
-      button.textContent = originalLabel;
-    }, 1500);
-  } catch {
-    button.textContent = 'FAILED';
-    setTimeout(() => {
-      button.textContent = originalLabel;
-    }, 1500);
-  }
-}
-
 function showLoading(outputEl: HTMLElement, message: string): void {
   outputEl.innerHTML = `
     <div class="rounded-xl border border-[#00ffff]/30 bg-[#050505] p-6 flex items-center gap-3 font-fira text-xs text-[#00ffff]">
@@ -914,24 +890,6 @@ function showLoading(outputEl: HTMLElement, message: string): void {
       <span>${escapeHtml(message)}</span>
     </div>
   `;
-}
-
-function showError(outputEl: HTMLElement, message: string): void {
-  outputEl.innerHTML = `
-    <div class="rounded-xl border border-rose-500/40 bg-rose-950/20 p-4 font-fira text-xs text-rose-300">
-      <span class="font-bold text-rose-400 uppercase tracking-wider mr-2">[ERROR]</span>
-      <span>${escapeHtml(message)}</span>
-    </div>
-  `;
-}
-
-async function apiGet<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal, headers: { Accept: 'application/json' } });
-  const data = (await res.json()) as T & { error?: string };
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
-  }
-  return data;
 }
 
 function ctaButton(label: string, id = 'tool-submit-btn'): string {
