@@ -161,4 +161,35 @@ describe('workday calendar edge cases', () => {
     expect(result).toMatchObject({ isInverted: true, startDate: '2026-08-02', endDate: '2026-08-05', workingDays: 2, totalWorkHours: 13 });
     expect(result.holidaysInRange).toEqual([{ date: '2026-08-03', name: 'Custom Holiday', weekday: 'Monday', wasWeekend: false }]);
   });
+
+  it.each([
+    { skipWeekends: false, skipHolidays: false, target: '2027-01-02', traversed: 2, skippedWeekends: 0, skippedDates: [], workingDays: 4 },
+    { skipWeekends: true, skipHolidays: false, target: '2027-01-04', traversed: 4, skippedWeekends: 2, skippedDates: [], workingDays: 2 },
+    { skipWeekends: false, skipHolidays: true, target: '2027-01-04', traversed: 4, skippedWeekends: 0, skippedDates: ['2027-01-01', '2027-01-02'], workingDays: 2 },
+    { skipWeekends: true, skipHolidays: true, target: '2027-01-05', traversed: 5, skippedWeekends: 2, skippedDates: ['2027-01-01', '2027-01-02'], workingDays: 1 },
+  ])('treats weekend and holiday exclusions independently across New Year ($skipWeekends, $skipHolidays)', ({
+    skipWeekends, skipHolidays, target, traversed, skippedWeekends, skippedDates, workingDays,
+  }) => {
+    const options = {
+      startDate: '2026-12-31',
+      countryCode: 'NONE' as const,
+      customHolidayDates: ['2027-01-01', '2027-01-02'],
+      hoursPerDay: 6.25,
+      skipWeekends,
+      skipHolidays,
+    };
+
+    const offset = calculateWorkdaysOffset({ ...options, direction: 'forward', unit: 'days', amount: 2 });
+    expect(offset).toMatchObject({
+      targetDate: target, calendarDays: traversed, skippedWeekends, skippedHolidaysCount: skippedDates.length,
+    });
+    expect(offset.skippedHolidays.map(({ date }) => date)).toEqual(skippedDates);
+
+    const difference = calculateWorkdaysDiff({ ...options, endDate: '2027-01-04' });
+    expect(difference).toMatchObject({
+      calendarDays: 4, weekendDays: 2, holidaysCount: 2, workingDays, totalWorkHours: workingDays * 6.25,
+    });
+    expect(difference.holidaysInRange.map(({ wasWeekend }) => wasWeekend)).toEqual([false, true]);
+  });
+
 });
