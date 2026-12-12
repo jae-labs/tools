@@ -8,7 +8,6 @@
 ## Commands
 
 - `npm ci` — install dependencies
-- `npm run check` — lint (`oxlint`), typecheck (`tsc`), test (`vitest run`), and build
 - `npm run dev` — build and start local Prisma emulator
 - `lefthook run pre-commit` — run configured pre-commit checks (`lefthook.yml`)
 
@@ -20,8 +19,12 @@
 - All server-side network probes must validate targets and block private, loopback, link-local, and reserved IPs to prevent SSRF.
 - All code changes must go through a pull request with passing CI checks; merge only after CI passes.
 - Update affected docs and CI workflows in the same change when needed.
-- Keep tests aligned with behavior changes. Add tests for new behavior, update tests when behavior changes, and remove tests for deleted behavior while keeping coverage for behavior that remains.
-- Use synthetic fixtures, assert observable outcomes, and run the relevant tests before submitting changes.
+
+## Testing
+
+Follow the [JAE Labs testing guidelines](https://github.com/jae-labs/.github/blob/main/AGENTS.md#testing).
+
+- Run `npm run check` for lint, type checking, Vitest, and build. Run `npm run test:browser` for the required Chromium user-flow tests.
 
 ## Engineering Principles & Org Standards
 
