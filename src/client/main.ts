@@ -115,6 +115,7 @@ import {
   type JsonPathSegment,
 } from '../shared/jsontree.ts';
 import { convertIpv4ToIpv6 } from '../shared/ipv4to6.ts';
+import { renderPropagationResults } from './tools/propagation-results.ts';
 import { convertXmlToJson } from '../shared/xml2json.ts';
 import {
   COUNTRY_CONFIGS,
@@ -3247,25 +3248,6 @@ interface PropagationApiResponse {
   results: PropagationCheckpointItem[];
 }
 
-function countryCodeToFlag(code: string): string {
-  const upper = code.trim().toUpperCase();
-  if (!/^[A-Z]{2}$/.test(upper)) return '🌐';
-  return String.fromCodePoint(0x1f1e6 + upper.charCodeAt(0) - 65, 0x1f1e6 + upper.charCodeAt(1) - 65);
-}
-
-function renderPropagationStatusGlyph(status: PropagationCheckpointItem['status']): string {
-  if (status === 'ok') {
-    return `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/45 text-emerald-400 font-bold text-xs" title="Matched">✓</span>`;
-  }
-  if (status === 'mismatch') {
-    return `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-500/20 border border-amber-500/45 text-amber-300 font-bold text-xs" title="Different value vs consensus">!</span>`;
-  }
-  if (status === 'missing') {
-    return `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/10 border border-white/20 text-[#858585] font-bold text-xs" title="No record returned">—</span>`;
-  }
-  return `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-red-500/20 border border-red-500/45 text-red-400 font-bold text-xs" title="Lookup error">✕</span>`;
-}
-
 function recomputePropagationStatuses(
   items: PropagationCheckpointItem[],
   expected?: string,
@@ -3440,103 +3422,13 @@ function mountPropagation(controlsEl: HTMLElement, outputEl: HTMLElement): void 
 
     const expectedVal = expectedInput.value.trim() || undefined;
     const summary = recomputePropagationStatuses(items, expectedVal);
-    const maxRtt = items.length > 0 ? Math.max(...items.map((i) => i.latencyMs)) : 0;
-    const propPct = items.length > 0 ? Math.round((summary.matchedCount / items.length) * 100) : 0;
-    const scanPct = totalCheckpoints > 0 ? Math.min(100, Math.round((items.length / totalCheckpoints) * 100)) : 0;
-    const consensusDisplay = summary.consensusValues.length > 0 ? summary.consensusValues[0] : '--';
-
-    outputEl.querySelector('#prop-stats')!.innerHTML = `
-      ${statCard('CONSENSUS', consensusDisplay, 'cyan')}
-      ${statCard('PROPAGATED', `${summary.matchedCount} / ${items.length} (${propPct}%)`, summary.matchedCount === items.length && items.length > 0 ? 'green' : 'yellow')}
-      ${statCard('MISMATCH', String(summary.mismatchCount), summary.mismatchCount > 0 ? 'red' : 'white')}
-      ${statCard('NO RECORD / ERR', String(summary.missingCount + summary.errorCount), summary.missingCount + summary.errorCount > 0 ? 'red' : 'white')}
-      ${statCard('MAX RTT', maxRtt > 0 ? `${maxRtt} ms` : '--', 'white')}
-    `;
-
-    outputEl.querySelector('#prop-progress')!.innerHTML = inProgress
-      ? `
-        <div class="rounded-xl border border-[#f3eb2c]/25 bg-[#050505] p-3">
-          <div class="flex items-center justify-between font-fira text-[11px] text-[#f3eb2c] mb-1.5">
-            <span>Querying Prisma regions &amp; global resolvers (${items.length}/${totalCheckpoints})...</span>
-            <span>${scanPct}%</span>
-          </div>
-          <div class="h-1.5 rounded-full bg-white/10 overflow-hidden">
-            <div class="h-full bg-[#f3eb2c] transition-all duration-200" style="width:${scanPct}%"></div>
-          </div>
-        </div>
-      `
-      : '';
-
-    outputEl.querySelector('#prop-rows')!.innerHTML = summary.scored
-      .map((item) => {
-        const valueHtml =
-          item.values.length > 0
-            ? item.values.map((v) => `<div class="text-white break-all">${escapeHtml(v)}</div>`).join('')
-            : item.error
-              ? `<div class="text-red-400 text-[11px]">${escapeHtml(item.error)}</div>`
-              : `<div class="text-[#858585] text-[11px]">No ${escapeHtml(currentType)} record</div>`;
-
-        const regionTag =
-          item.kind === 'prisma-region'
-            ? `<span class="px-1.5 py-0.5 rounded bg-[#f3eb2c]/15 border border-[#f3eb2c]/35 text-[#f3eb2c] text-[9px] uppercase tracking-wider">PRISMA</span>`
-            : `<span class="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[#858585] text-[9px] uppercase tracking-wider">RESOLVER</span>`;
-
-        return `
-          <div class="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-white/[0.02] font-fira text-xs">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2 text-white font-semibold truncate">
-                <span aria-hidden="true">${countryCodeToFlag(item.countryCode)}</span>
-                <span class="truncate">${escapeHtml(item.label)}</span>
-                ${regionTag}
-              </div>
-              <div class="text-[11px] text-[#858585] mt-0.5 flex items-center gap-2">
-                <span>${escapeHtml(item.provider)}</span>
-                <span class="text-white/20">•</span>
-                <span class="text-[#00ffff]">${item.latencyMs} ms</span>
-                ${item.ttl !== null ? `<span class="text-white/20">•</span><span>TTL ${item.ttl}s</span>` : ''}
-              </div>
-            </div>
-            <div class="flex items-center gap-3 shrink-0 text-right">
-              <div class="max-w-[220px]">${valueHtml}</div>
-              ${renderPropagationStatusGlyph(item.status)}
-            </div>
-          </div>
-        `;
-      })
-      .join('');
-
-    // Answer distribution breakdown
-    const buckets = new Map<string, { label: string; count: number; status: PropagationCheckpointItem['status'] }>();
-    for (const item of summary.scored) {
-      const key = item.values.length > 0 ? item.values.join(', ') : item.error ? `Error: ${item.error}` : 'No record';
-      const existing = buckets.get(key);
-      if (existing) existing.count += 1;
-      else buckets.set(key, { label: key, count: 1, status: item.status });
-    }
-    const bucketRows = Array.from(buckets.values())
-      .sort((a, b) => b.count - a.count)
-      .map((b) => {
-        const pct = summary.scored.length > 0 ? Math.round((b.count / summary.scored.length) * 100) : 0;
-        const barColor =
-          b.status === 'ok' ? 'bg-emerald-400' : b.status === 'mismatch' ? 'bg-amber-400' : 'bg-red-400';
-        return `
-          <div class="font-fira text-xs">
-            <div class="flex items-center justify-between gap-2 mb-1">
-              <span class="text-white break-all">${escapeHtml(b.label)}</span>
-              <span class="text-[#aaa] shrink-0">${b.count}/${summary.scored.length} (${pct}%)</span>
-            </div>
-            <div class="h-1.5 rounded-full bg-white/10 overflow-hidden">
-              <div class="h-full ${barColor}" style="width:${pct}%"></div>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
-
-    outputEl.querySelector('#prop-consensus')!.innerHTML = `
-      <p class="font-fira text-[10px] uppercase tracking-[0.18em] text-[#858585] mb-3">ANSWER DISTRIBUTION (${escapeHtml(currentQueryName)} · ${escapeHtml(currentType)})</p>
-      <div class="flex flex-col gap-3">${bucketRows || '<span class="font-fira text-xs text-[#858585]">Waiting for answers...</span>'}</div>
-    `;
+    renderPropagationResults(outputEl, {
+      summary,
+      totalCheckpoints,
+      currentQueryName,
+      currentType,
+      inProgress,
+    }, statCard);
 
     // Update map markers without re-creating tile layers
     if (markerLayer) {
