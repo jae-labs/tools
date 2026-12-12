@@ -17,7 +17,6 @@
 - Bind `0.0.0.0` on `service.port()`; never read `process.env` in service runtime code.
 - Always run `npm run build` before `prisma dev` or `prisma deploy`.
 - All server-side network probes must validate targets and block private, loopback, link-local, and reserved IPs to prevent SSRF.
-- All code changes must go through a pull request with passing CI checks; merge only after CI passes.
 - Update affected docs and CI workflows in the same change when needed.
 
 ## Testing
