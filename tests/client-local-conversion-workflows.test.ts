@@ -42,6 +42,30 @@ it('uses a timestamp preset and recovers from rejected input and date components
   }
 });
 
+it('rejects a nonexistent leap day without rolling it into March', () => {
+  openTool('#epoch');
+  try {
+    const output = field('#tool-output');
+    for (const [component, value] of Object.entries({ yr: '2024', mo: '2', dy: '29', hr: '12', mn: '34', sc: '56' })) {
+      edit('#ep-' + component, value);
+    }
+    submit('#epoch-human-form');
+    expect(output.textContent).toContain('2024-02-29T12:34:56.000Z');
+
+    edit('#ep-yr', '2025');
+    submit('#epoch-human-form');
+    expect(output.textContent).toContain('Date components out of range.');
+    expect(output.textContent).not.toContain('2025-03-01T12:34:56.000Z');
+    expect(output.textContent).not.toContain('2024-02-29T12:34:56.000Z');
+
+    edit('#ep-dy', '28');
+    submit('#epoch-human-form');
+    expect(output.textContent).toContain('2025-02-28T12:34:56.000Z');
+  } finally {
+    field('#tool-picker-back').click();
+  }
+});
+
 it('copies a local file checksum report with and without a checksum key', async () => {
   openTool('#hash');
   field('[data-hash-mode="file"]').click();
