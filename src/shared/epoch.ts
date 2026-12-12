@@ -66,9 +66,7 @@ export function formatRelativeTime(targetMs: number, nowMs = Date.now()): string
 
 export function formatUtcDateTime(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
-  const year = date.getUTCFullYear();
-  const yearText = year >= 0 ? String(year).padStart(4, '0') : String(year);
-  return `${yearText}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())} UTC`;
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())} UTC`;
 }
 
 export function buildEpochResult(inputLabel: string, epochMs: number, unit: ResolvedEpochUnit, nowMs = Date.now()): EpochConversionResult {
@@ -81,7 +79,7 @@ export function buildEpochResult(inputLabel: string, epochMs: number, unit: Reso
   }
 
   const epochSeconds = Math.trunc(epochMs / 1000);
-  const dayStartMs = new Date(epochMs).setUTCHours(0, 0, 0, 0);
+  const dayStartMs = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 0, 0, 0, 0);
   const dayStartSeconds = Math.floor(dayStartMs / 1000);
 
   return {
@@ -140,31 +138,18 @@ export function convertHumanPartsToEpoch(parts: HumanToEpochInput, nowMs = Date.
     throw new Error('Enter valid numeric date and time components.');
   }
 
-  // The constructors reinterpret years 0–99 as 1900–1999.
-  const date = new Date(0);
-  let actual: number[];
+  let ms: number;
   if (parts.timezone === 'utc') {
-    date.setUTCFullYear(parts.year, parts.month - 1, parts.day);
-    date.setUTCHours(parts.hour, parts.minute, parts.second, 0);
-    actual = [
-      date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(),
-      date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds(),
-    ];
+    ms = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
   } else {
-    date.setFullYear(parts.year, parts.month - 1, parts.day);
-    date.setHours(parts.hour, parts.minute, parts.second, 0);
-    actual = [
-      date.getFullYear(), date.getMonth() + 1, date.getDate(),
-      date.getHours(), date.getMinutes(), date.getSeconds(),
-    ];
+    ms = new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second).getTime();
   }
 
-  // Reject invalid components instead of converting the rolled-over date.
-  if (actual.some((value, i) => value !== vals[i])) {
+  if (Number.isNaN(ms)) {
     throw new Error('Date components out of range.');
   }
 
-  return buildEpochResult(date.toISOString(), date.getTime(), 'seconds', nowMs);
+  return buildEpochResult(new Date(ms).toISOString(), ms, 'seconds', nowMs);
 }
 
 export function convertDateStringToEpoch(rawDate: string, nowMs = Date.now()): EpochConversionResult {

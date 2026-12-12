@@ -93,11 +93,9 @@ export function mountImageTool(controlsEl: HTMLElement, outputEl: HTMLElement): 
   };
 
   const updateExportStats = () => {
-    // Invalidate cached and in-flight encodes as soon as the settings change.
-    const seq = ++exportSeq;
-    lastBlob = null;
     if (exportDebounce) clearTimeout(exportDebounce);
     exportDebounce = setTimeout(() => {
+      const seq = ++exportSeq;
       void renderToExportBlob().then((blob) => {
         if (seq !== exportSeq || !blob) return;
         lastBlob = blob;
@@ -544,13 +542,12 @@ export function mountImageTool(controlsEl: HTMLElement, outputEl: HTMLElement): 
     });
 
     document.getElementById('img-download-btn')?.addEventListener('click', async () => {
-      const filename = buildExportFilename(sourceName, outW, outH, format);
       const blob = lastBlob ?? (await renderToExportBlob());
       if (!blob) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = filename;
+      a.download = buildExportFilename(sourceName, outW, outH, format);
       document.body.appendChild(a);
       a.click();
       a.remove();

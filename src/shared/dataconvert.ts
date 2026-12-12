@@ -298,25 +298,14 @@ function toXml(value: unknown): string {
 }
 
 // --- CSV ---
-function parseCsvRecords(input: string): string[][] {
-  const records: string[][] = [];
-  let cells: string[] = [];
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = [];
   let cur = '';
   let inQuotes = false;
-  let recordStart = 0;
-  const finishRecord = (end: number) => {
-    if (input.slice(recordStart, end).trim() !== '') {
-      cells.push(cur);
-      records.push(cells);
-    }
-    cells = [];
-    cur = '';
-  };
-
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i]!;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
     if (inQuotes) {
-      if (ch === '"' && input[i + 1] === '"') {
+      if (ch === '"' && line[i + 1] === '"') {
         cur += '"';
         i++;
       } else if (ch === '"') {
@@ -329,24 +318,23 @@ function parseCsvRecords(input: string): string[][] {
     } else if (ch === ',') {
       cells.push(cur);
       cur = '';
-    } else if (ch === '\n' || (ch === '\r' && input[i + 1] === '\n')) {
-      finishRecord(i);
-      if (ch === '\r') i++;
-      recordStart = i + 1;
     } else {
       cur += ch;
     }
   }
-  if (inQuotes) throw new Error('Unterminated quoted CSV field');
-  finishRecord(input.length);
-  return records;
+  cells.push(cur);
+  return cells;
 }
 
 function parseCsv(input: string): Array<Record<string, unknown>> {
-  const [header, ...records] = parseCsvRecords(input);
-  if (!header) return [];
-  const headers = header.map((cell) => cell.trim());
-  return records.map((values) => {
+  const lines = input
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .filter((l) => l.trim() !== '');
+  if (lines.length === 0) return [];
+  const headers = parseCsvLine(lines[0]!).map((h) => h.trim());
+  return lines.slice(1).map((line) => {
+    const values = parseCsvLine(line);
     const row: Record<string, unknown> = {};
     headers.forEach((h, i) => {
       row[h || `col_${i + 1}`] = parseScalar(values[i] ?? '');

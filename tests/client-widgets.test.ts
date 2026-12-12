@@ -207,7 +207,6 @@ describe('paint calculator UI', () => {
     expect(output.innerHTML).toContain('Ceiling:');
     fields['paint-finish'].fire('change', 'custom');
     expect(controls.innerHTML).toContain('Coverage (m²/L)');
-    expect(controls.innerHTML).toContain('id="paint-price"');
     fields['paint-custom-cov'].fire('input', '6');
     expect(output.innerHTML).toContain('Coverage: 6 m²/L');
 

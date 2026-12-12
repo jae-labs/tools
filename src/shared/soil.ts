@@ -109,16 +109,6 @@ export function toMeters(value: number, unit: SoilLengthUnit): number {
   return safe * LENGTH_TO_METERS[unit];
 }
 
-export function calculateSoilBagCount(litres: number, litresPerBag: number): number {
-  if (!(litres > 0)) return 0;
-  const exact = litres / litresPerBag;
-  const whole = Math.floor(exact);
-  // Unit conversions and volume multiplication can leave a few floating-point
-  // units of error above an exact bag capacity. Real remainders still round up.
-  if (whole > 0 && exact - whole <= 4 * Number.EPSILON * whole) return whole;
-  return Math.ceil(exact);
-}
-
 export function calculateSoilVolume(inputs: SoilInputs): SoilResult {
   const lengthM = toMeters(inputs.length, inputs.lengthUnit);
   const widthM = toMeters(inputs.width, inputs.widthUnit);
@@ -155,7 +145,7 @@ export function calculateSoilVolume(inputs: SoilInputs): SoilResult {
       label,
       litresPerBag: bagL,
       bagsExact: Math.round(exact * 100) / 100,
-      bagsNeeded: calculateSoilBagCount(litres, bagL),
+      bagsNeeded: litres > 0 ? Math.ceil(exact) : 0,
     };
   });
 
