@@ -122,6 +122,29 @@ describe('developer tool rendering', () => {
     expect(output.innerHTML).toContain('[ERROR]');
   });
 
+  it('shows malformed CSV without losing the previous result, then recovers on correction', () => {
+    const { output, field, clipboard } = mount(mountDataConvertTool);
+    field('dc-from').fire('change', 'csv');
+    field('dc-to').fire('change', 'json');
+    field('dc-input').fire('input', 'id,note\nA,"first\nsecond"');
+    expect(output.innerHTML).toContain('JSON Output');
+    expect(output.innerHTML).toContain('first\\nsecond');
+
+    const broken = 'id,note\nA,"unfinished\nB,another row';
+    expect(() => field('dc-input').fire('input', broken)).not.toThrow();
+    expect(field('dc-input').value).toBe(broken);
+    expect(output.innerHTML).toContain('Unterminated quoted CSV field');
+    expect(output.innerHTML).toContain('Previous JSON Output');
+    expect(output.innerHTML).toContain('first\\nsecond');
+    field('dc-copy').fire('click');
+    expect(JSON.parse(clipboard.mock.lastCall?.[0] as string)).toEqual([{ id: 'A', note: 'first\nsecond' }]);
+
+    field('dc-input').fire('input', 'id,note\nA,corrected');
+    expect(output.innerHTML).toContain('corrected');
+    expect(output.innerHTML).not.toContain('Previous JSON Output');
+    expect(output.innerHTML).not.toContain('[ERROR]');
+  });
+
   it('encodes and decodes UTF-8 and does not present invalid hex as a result', () => {
     const { controls, output, field, clipboard } = mount(mountHtmlHexTool);
     field('hh-input').fire('input', 'red & blue');

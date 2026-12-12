@@ -298,14 +298,25 @@ function toXml(value: unknown): string {
 }
 
 // --- CSV ---
-function parseCsvLine(line: string): string[] {
-  const cells: string[] = [];
+function parseCsvRecords(input: string): string[][] {
+  const records: string[][] = [];
+  let cells: string[] = [];
   let cur = '';
   let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!;
+  let recordStart = 0;
+  const finishRecord = (end: number) => {
+    if (input.slice(recordStart, end).trim() !== '') {
+      cells.push(cur);
+      records.push(cells);
+    }
+    cells = [];
+    cur = '';
+  };
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
     if (inQuotes) {
-      if (ch === '"' && line[i + 1] === '"') {
+      if (ch === '"' && input[i + 1] === '"') {
         cur += '"';
         i++;
       } else if (ch === '"') {
@@ -318,23 +329,24 @@ function parseCsvLine(line: string): string[] {
     } else if (ch === ',') {
       cells.push(cur);
       cur = '';
+    } else if (ch === '\n' || (ch === '\r' && input[i + 1] === '\n')) {
+      finishRecord(i);
+      if (ch === '\r') i++;
+      recordStart = i + 1;
     } else {
       cur += ch;
     }
   }
-  cells.push(cur);
-  return cells;
+  if (inQuotes) throw new Error('Unterminated quoted CSV field');
+  finishRecord(input.length);
+  return records;
 }
 
 function parseCsv(input: string): Array<Record<string, unknown>> {
-  const lines = input
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .filter((l) => l.trim() !== '');
-  if (lines.length === 0) return [];
-  const headers = parseCsvLine(lines[0]!).map((h) => h.trim());
-  return lines.slice(1).map((line) => {
-    const values = parseCsvLine(line);
+  const [header, ...records] = parseCsvRecords(input);
+  if (!header) return [];
+  const headers = header.map((cell) => cell.trim());
+  return records.map((values) => {
     const row: Record<string, unknown> = {};
     headers.forEach((h, i) => {
       row[h || `col_${i + 1}`] = parseScalar(values[i] ?? '');
