@@ -51,6 +51,24 @@ test('calculates daily availability from recorded downtime', async ({ page }) =>
   await expect(page.locator('#tool-output').getByText('Daily (24h)', { exact: true })).toBeVisible();
 });
 
+test('schedules three Australian workdays for exactly 22.8 hours', async ({ page }) => {
+  await page.goto('/#days');
+
+  await page.locator('#days-start').fill('2026-01-05');
+  await page.locator('#days-country').selectOption('AU');
+  await expect(page.locator('#days-hours')).toHaveValue('7.6');
+  await page.locator('#days-unit').selectOption('hours');
+  await page.locator('#tool-primary-input').fill('22.8');
+
+  const result = page.locator('#tool-output');
+  await expect(result.getByText('2026-01-08 (Thursday)', { exact: true })).toBeVisible();
+  await expect(result.getByText('3 d', { exact: true })).toBeVisible();
+
+  await page.locator('#tool-primary-input').fill('22.81');
+  await expect(result.getByText('2026-01-09 (Friday)', { exact: true })).toBeVisible();
+  await expect(result.getByText('4 d (0.01h final)', { exact: true })).toBeVisible();
+});
+
 test('opens a PNG and downloads the converted image locally', async ({ page }) => {
   await page.goto('/#image');
   const pixel = Buffer.from(

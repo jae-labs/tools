@@ -81,6 +81,33 @@ describe('working days & date calculator', () => {
     expect(uk.targetDate).toBe('2026-11-18');
   });
 
+  it.each([
+    { amount: 22.8, hoursPerDay: undefined, days: 3, target: '2026-01-08', partial: null },
+    { amount: 19.2, hoursPerDay: 6.4, days: 3, target: '2026-01-08', partial: null },
+    { amount: 22.79, hoursPerDay: undefined, days: 3, target: '2026-01-08', partial: 7.59 },
+    { amount: 22.81, hoursPerDay: undefined, days: 4, target: '2026-01-09', partial: 0.01 },
+  ])('schedules $amount work hours without miscounting a decimal day boundary', ({
+    amount, hoursPerDay, days, target, partial,
+  }) => {
+    const result = calculateWorkdaysOffset({
+      startDate: '2026-01-05',
+      direction: 'forward',
+      amount,
+      unit: 'hours',
+      countryCode: 'AU',
+      skipWeekends: true,
+      skipHolidays: false,
+      ...(hoursPerDay === undefined ? {} : { hoursPerDay }),
+    });
+
+    expect(result).toMatchObject({
+      targetDate: target,
+      countedDays: days,
+      totalHours: amount,
+      partialFinalDayHours: partial,
+    });
+  });
+
   it('calculates working days and total hours between two dates', () => {
     const diff = calculateWorkdaysDiff({
       startDate: '2026-03-13',
