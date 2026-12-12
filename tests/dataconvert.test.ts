@@ -84,4 +84,52 @@ describe('convertDataFormat', () => {
     expect(convertDataFormat('{"one":1,"two":2}', 'json', 'xml')).toContain('<root>\n  <one>1</one>\n  <two>2</two>\n</root>');
     expect(JSON.parse(convertDataFormat('<root><label>A</label></root>', 'xml', 'json'))).toEqual({ root: { label: 'A' } });
   });
+
+  it('keeps nested objects attached to their own YAML list item', () => {
+    const yaml = [
+      'bookings:',
+      '  - contact:',
+      '      name: Ana',
+      '    preferences:',
+      '      window: true',
+      '    confirmed: true',
+      '  - contact:',
+      '      name: Bea',
+      '    preferences:',
+      '      window: false',
+      '    confirmed: false',
+      'defaults: {"currency":"EUR"}',
+    ].join('\n');
+
+    expect(JSON.parse(convertDataFormat(yaml, 'yaml', 'json'))).toEqual({
+      bookings: [
+        { contact: { name: 'Ana' }, preferences: { window: true }, confirmed: true },
+        { contact: { name: 'Bea' }, preferences: { window: false }, confirmed: false },
+      ],
+      defaults: { currency: 'EUR' },
+    });
+  });
+
+  it('round-trips separate TOML branches with the same leaf names', () => {
+    const value = {
+      weekday: { breakfast: { menu: 'fruit', open: true } },
+      weekend: { breakfast: { menu: 'oats', open: false } },
+    };
+    const toml = convertDataFormat(JSON.stringify(value), 'json', 'toml');
+    expect(toml).toContain('[weekday.breakfast]');
+    expect(toml).toContain('[weekend.breakfast]');
+    expect(JSON.parse(convertDataFormat(toml, 'toml', 'json'))).toEqual(value);
+  });
+
+  it('exports one record with structured cells and imports truly omitted trailing cells', () => {
+    const value = { name: 'Ana', preferences: { window: true } };
+    expect(convertDataFormat(JSON.stringify(value), 'json', 'csv'))
+      .toBe('name,preferences\nAna,"{""window"":true}"');
+    expect(JSON.parse(convertDataFormat('name,preferences,confirmed\nAna\nBea,aisle,true', 'csv', 'json')))
+      .toEqual([
+        { name: 'Ana', preferences: null, confirmed: null },
+        { name: 'Bea', preferences: 'aisle', confirmed: true },
+      ]);
+  });
+
 });
