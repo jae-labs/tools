@@ -58,6 +58,34 @@ describe('paint calculator', () => {
     expect(wall.totalSurfaceAreaM2).toBeCloseTo(7.432, 2);
   });
 
+  it('keeps buffered wall and ceiling quantities consistent for centimetre measurements', () => {
+    const result = calculatePaint({
+      ...DEFAULT_PAINT_INPUTS,
+      mode: 'room',
+      length: 400,
+      width: 300,
+      height: 250,
+      unit: 'cm',
+      includeCeiling: true,
+      finish: 'custom',
+      customCoverageM2PerL: 9,
+      coats: 2,
+      bufferPercent: 20,
+    });
+
+    // 35 m² of walls less one 1.89 m² door and one 1.44 m² window; ceiling is 12 m².
+    expect(result.netWallAreaM2).toBeCloseTo(31.67, 6);
+    expect(result.ceilingAreaM2).toBe(12);
+    expect(result.wallLitres).toBeCloseTo(8.4453333, 6);
+    expect(result.ceilingLitres).toBeCloseTo(3.2, 6);
+    expect(result.totalLitres).toBeCloseTo(11.6453333, 6);
+    expect(result.tinBreakdowns.find((tin) => tin.sizeLitres === 5)).toMatchObject({
+      tinsNeeded: 3,
+      totalLitresBought: 15,
+      leftoverLitres: 3.35,
+    });
+  });
+
   it('recommends optimal standard tin combinations with minimal waste', () => {
     const rec = recommendOptimalTins(6.2);
     expect(rec.totalLitres).toBeGreaterThanOrEqual(6.2);
