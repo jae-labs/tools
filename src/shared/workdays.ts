@@ -392,9 +392,16 @@ export function calculateWorkdaysOffset(options: WorkdaysOffsetOptions): Workday
     throw new Error('Days or hours amount must be zero or positive.');
   }
 
-  const countedDays =
-    options.unit === 'hours' ? Math.ceil(options.amount / hoursPerDay) : Math.round(options.amount);
-  const partialRaw = options.unit === 'hours' ? options.amount % hoursPerDay : 0;
+  let countedDays = Math.round(options.amount);
+  let partialRaw = 0;
+  if (options.unit === 'hours') {
+    const days = options.amount / hoursPerDay;
+    const nearestDay = Math.round(days);
+    // Decimal workdays can divide to just above or below a positive integer in floating point.
+    const isWholeDay = nearestDay > 0 && Math.abs(days - nearestDay) <= Number.EPSILON * nearestDay;
+    countedDays = isWholeDay ? nearestDay : Math.ceil(days);
+    partialRaw = isWholeDay ? 0 : options.amount % hoursPerDay;
+  }
   const partialFinalDayHours =
     options.unit === 'hours' && partialRaw > 1e-6 ? Number(partialRaw.toFixed(2)) : null;
   const totalHours =
