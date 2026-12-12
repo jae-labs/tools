@@ -409,17 +409,17 @@ test('recalculates bag quantities and cost for multiple beds with settling', asy
 test('edits the optional paint price with custom coverage selected', async ({ page }) => {
   await page.goto('/#paint');
   await page.getByRole('button', { name: 'Feature Wall (4×2.4m)', exact: true }).click();
-  await page.getByLabel('Coats', { exact: true }).selectOption('1');
-  await page.getByLabel('Wastage Buffer').selectOption('0');
+  await page.locator('#paint-coats').selectOption('1');
+  await page.locator('#paint-buffer').selectOption('0');
 
-  const price = page.getByLabel('Price (€ / L, opt.)', { exact: true });
-  const finish = page.getByLabel('Paint Type / Finish');
+  const price = page.getByRole('spinbutton', { name: 'Price (€ / L, opt.)', exact: true });
+  const finish = page.locator('#paint-finish');
   const cost = page.getByText('Est. Cost', { exact: true }).locator('..');
   await price.fill('10');
   await expect(cost.getByText('€10.00', { exact: true })).toBeVisible();
 
   await finish.selectOption('custom');
-  await page.getByLabel('Coverage (m²/L)').fill('4');
+  await page.getByRole('spinbutton', { name: 'Coverage (m²/L)', exact: true }).fill('4');
   await expect(price).toHaveValue('10');
   await expect(cost.getByText('€25.00', { exact: true })).toBeVisible();
   await price.fill('0');
@@ -428,7 +428,7 @@ test('edits the optional paint price with custom coverage selected', async ({ pa
   await expect(cost.getByText('€30.00', { exact: true })).toBeVisible();
 
   await finish.selectOption('matt');
-  await expect(page.getByLabel('Coverage (m²/L)')).toHaveCount(0);
+  await expect(page.getByRole('spinbutton', { name: 'Coverage (m²/L)', exact: true })).toHaveCount(0);
   await expect(price).toHaveValue('12');
   await expect(cost.getByText('€12.00', { exact: true })).toBeVisible();
 });
