@@ -149,6 +149,82 @@ test('rotates a rectangular image, center-crops it, and exports at the chosen di
   await expect(page.locator('#img-out-h')).toHaveValue('4');
 });
 
+async function openReadyPngEditor(page) {
+  await page.goto('/#image');
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#img-file-input').setInputFiles({
+    name: 'snapshot.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(png, 'base64'),
+  });
+  await page.getByRole('button', { name: 'PNG', exact: true }).click();
+  await expect(page.locator('#img-out-size')).toHaveText(/^[0-9.]+ (B|KiB|MiB)$/);
+}
+
+async function expectPngDownload(download, size) {
+  expect(download.suggestedFilename()).toBe(`snapshot-${size}x${size}.png`);
+  expect(await download.failure()).toBeNull();
+  const bytes = await readFile(await download.path());
+  expect(bytes.toString('ascii', 12, 16)).toBe('IHDR');
+  expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([size, size]);
+}
+
+test('downloads the image at click-time dimensions while the editor is changing', async ({ page }) => {
+  await openReadyPngEditor(page);
+  const pendingDownload = page.waitForEvent('download');
+
+  // Run the two edits and download click together, before the queued size preview can run.
+  await page.evaluate(() => {
+    const width = document.querySelector('#img-out-w');
+    const resize = (value) => {
+      width.value = value;
+      width.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    resize('2');
+    document.querySelector('#img-download-btn').click();
+    resize('3');
+  });
+
+  await expect(page.locator('#img-out-h')).toHaveValue('3');
+  await expectPngDownload(await pendingDownload, 2);
+});
+
+test('ignores a stale size-preview encode that finishes after another resize', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-03-06T14:15:30Z') });
+  await openReadyPngEditor(page);
+  await page.evaluate(() => {
+    const nativeToBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, ...options) {
+      if (this.width === 2 && this.height === 2) {
+        nativeToBlob.call(this, (blob) => {
+          window.releaseOldImageEncode = () => callback(blob);
+        }, ...options);
+        return;
+      }
+      nativeToBlob.call(this, callback, ...options);
+    };
+  });
+
+  await page.locator('#img-out-w').fill('2');
+  await expect.poll(() => page.evaluate(() => typeof window.releaseOldImageEncode)).toBe('function');
+
+  // Keep the new size preview pending while the actual old canvas encode is released.
+  await page.clock.pauseAt(new Date('2026-03-06T14:20:30Z'));
+  await page.evaluate(() => {
+    const width = document.querySelector('#img-out-w');
+    width.value = '3';
+    width.dispatchEvent(new Event('input', { bubbles: true }));
+    window.releaseOldImageEncode();
+  });
+  const pendingDownload = page.waitForEvent('download');
+  await page.locator('#img-download-btn').evaluate((button) => button.click());
+  await expectPngDownload(await pendingDownload, 3);
+});
+
 test('clears stale regex substitution on invalid input and recovers when fixed', async ({ page }) => {
   await page.goto('/#regex');
   const pattern = page.getByPlaceholder('Enter regex pattern...');
