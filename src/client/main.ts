@@ -185,6 +185,7 @@ import {
 import {
   DEFAULT_SOIL_INPUTS,
   SOIL_MATERIALS,
+  calculateSoilBagCount,
   calculateSoilVolume,
   type SoilInputs,
   type SoilLengthUnit,
@@ -7595,7 +7596,7 @@ function mountSoil(controlsEl: HTMLElement, outputEl: HTMLElement): void {
 
   const renderCustomSummary = (litres: number) => {
     const size = Math.max(1, Number(customBagLitres) || 40);
-    const bags = litres > 0 ? Math.ceil(litres / size) : 0;
+    const bags = calculateSoilBagCount(litres, size);
     const price = Math.max(0, Number(customBagPrice) || 0);
     const totalCost = bags * price;
     customSummaryEl.innerHTML = `
