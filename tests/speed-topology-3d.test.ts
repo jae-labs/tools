@@ -20,6 +20,7 @@ class Element extends EventTarget {
 
 let doc: EventTarget;
 const releaseGPU = vi.fn();
+const drawWires = vi.fn<(colors: number[]) => void>();
 
 // Keep Three's scene, geometry, projection, controls and passes real. Only
 // replace the GPU boundary, which cannot allocate buffers in the Node runner.
@@ -55,6 +56,14 @@ vi.mock('three', async () => {
     render(object: Object3D, camera: Camera) {
       object.updateMatrixWorld();
       camera.updateMatrixWorld();
+      const colors: number[] = [];
+      object.traverse((child) => {
+        if (child instanceof three.Mesh && child.geometry instanceof three.TubeGeometry
+          && child.material instanceof three.MeshBasicMaterial) {
+          colors.push(child.material.color.getHex());
+        }
+      });
+      if (colors.length) drawWires(colors);
     }
     dispose() { releaseGPU(); }
   }
@@ -169,6 +178,35 @@ describe('speed topology visualization', () => {
     expect(right.text).toContain('PROBING...');
     expect(right.text).not.toContain('21.2 ms');
     expect(left.text).toContain('OFFLINE');
+  });
+
+  it('distinguishes an errored region from selection and restores its selected view on recovery', () => {
+    const [, right] = mountedBadges();
+    drawNextFrame();
+    const idleWires = drawWires.mock.lastCall?.[0];
+    expect(idleWires).toBeDefined();
+
+    topology.updateNodeState('ap-southeast-1', { selected: true });
+    drawNextFrame();
+    expect(right.className).toContain('border-[#f3eb2c]/80');
+    const selectedWires = drawWires.mock.lastCall?.[0];
+    expect(selectedWires).toContain(0xf3eb2c);
+
+    topology.updateNodeState('ap-southeast-1', { status: 'error', reachable: false });
+    drawNextFrame();
+    expect(right.text).toContain('OFFLINE');
+    expect(drawWires.mock.lastCall?.[0]).toContain(0xff3b5c);
+
+    topology.updateNodeState('ap-southeast-1', { status: 'idle', reachable: true, latencyMs: 21 });
+    drawNextFrame();
+    expect(right.text).toContain('21.0 ms');
+    expect(right.text).not.toContain('OFFLINE');
+    expect(drawWires.mock.lastCall?.[0]).toEqual(selectedWires);
+
+    topology.updateNodeState('ap-southeast-1', { selected: false });
+    drawNextFrame();
+    expect(right.className).not.toContain('border-[#f3eb2c]/80');
+    expect(drawWires.mock.lastCall?.[0]).toEqual(idleWires);
   });
 
   it('disconnects the viewport and stops scheduling frames when disposed', () => {
