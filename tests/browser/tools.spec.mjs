@@ -83,8 +83,17 @@ test('rotates a rectangular image, center-crops it, and exports at the chosen di
     canvas.width = 8;
     canvas.height = 4;
     const context = canvas.getContext('2d');
-    context.fillStyle = '#336699';
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    // The magenta edges should be cropped out, and the four colors expose rotation direction.
+    for (const [color, x, y, width, height] of [
+      ['#ff00ff', 0, 0, 8, 4],
+      ['#ff0000', 2, 0, 2, 2],
+      ['#00ff00', 4, 0, 2, 2],
+      ['#0000ff', 2, 2, 2, 2],
+      ['#ffff00', 4, 2, 2, 2],
+    ]) {
+      context.fillStyle = color;
+      context.fillRect(x, y, width, height);
+    }
     return canvas.toDataURL('image/png').split(',')[1];
   });
   await page.locator('#img-file-input').setInputFiles({
@@ -112,6 +121,28 @@ test('rotates a rectangular image, center-crops it, and exports at the chosen di
   const bytes = await readFile(await download.path());
   expect(bytes.toString('ascii', 12, 16)).toBe('IHDR');
   expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([6, 6]);
+
+  const quadrantPixels = await page.evaluate(async (dataUrl) => {
+    const image = new Image();
+    image.src = dataUrl;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    // Sample one pixel inside each quadrant, away from interpolation at the crop edges.
+    const right = canvas.width - 2;
+    const bottom = canvas.height - 2;
+    return [[1, 1], [right, 1], [1, bottom], [right, bottom]]
+      .map(([x, y]) => Array.from(context.getImageData(x, y, 1, 1).data));
+  }, `data:image/png;base64,${bytes.toString('base64')}`);
+  expect(quadrantPixels).toEqual([
+    [0, 0, 255, 255],
+    [255, 0, 0, 255],
+    [255, 255, 0, 255],
+    [0, 255, 0, 255],
+  ]);
 
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.locator('#img-out-w')).toHaveValue('8');
