@@ -406,6 +406,33 @@ test('recalculates bag quantities and cost for multiple beds with settling', asy
   await expect(shopping).toContainText('€105');
 });
 
+test('does not buy an extra soil bag for a bed that takes exactly 40 litres', async ({ page }) => {
+  await page.goto('/#soil');
+  await page.getByLabel('Settling +%').selectOption('0');
+  await page.getByLabel('Length unit').selectOption('cm');
+  await page.getByLabel('Width unit').selectOption('cm');
+  await page.getByLabel('Depth unit').selectOption('cm');
+  await page.getByLabel('Length', { exact: true }).fill('80');
+  await page.getByLabel('Width', { exact: true }).fill('50');
+  await page.getByLabel('Depth / Thickness').fill('10');
+  await page.getByLabel('Bag Size (Litres)').fill('40');
+  await page.getByLabel('Price per Bag (€ optional)').fill('3');
+
+  const standard = page.getByText('40L Bags', { exact: true }).locator('..');
+  const custom = page.locator('#soil-custom-summary');
+  await expect(page.locator('#soil-stats-output').getByTitle('40 L', { exact: true })).toBeVisible();
+  await expect(standard.getByText('1', { exact: true })).toBeVisible();
+  await expect(standard).toContainText('Exact: 1');
+  await expect(custom).toContainText(/\b1 bag\b/);
+  await expect(custom.getByText('· €3', { exact: true })).toBeVisible();
+
+  await page.getByLabel('Depth / Thickness').fill('10.1');
+  await expect(standard.getByText('2', { exact: true })).toBeVisible();
+  await expect(standard).toContainText('Exact: 1.01');
+  await expect(custom).toContainText('2 bags');
+  await expect(custom.getByText('· €6', { exact: true })).toBeVisible();
+});
+
 test('preserves string values in XML conversion when scalar parsing is off', async ({ page }) => {
   await page.goto('/#jsonsort');
   await page.getByRole('tab', { name: 'XML → JSON' }).click();

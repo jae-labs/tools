@@ -26,6 +26,26 @@ describe('Soil & Mulch Calculator', () => {
     expect(bulk.bagsNeeded).toBe(2);
   });
 
+  it.each([
+    { length: 80, depth: 10, bufferPercent: 0, litres: 40, bagSize: 40, count: 1 },
+    { length: 80, depth: 10.1, bufferPercent: 0, litres: 40.4, bagSize: 40, count: 2 },
+    { length: 75, depth: 40, bufferPercent: 20, litres: 180, bagSize: 60, count: 3 },
+  ])('buys $count bags of size $bagSize L for a $litres L bed', ({
+    length, depth, bufferPercent, litres, bagSize, count,
+  }) => {
+    const res = calculateSoilVolume({
+      ...DEFAULT_SOIL_INPUTS,
+      shape: 'rectangle',
+      length, lengthUnit: 'cm',
+      width: 50, widthUnit: 'cm',
+      depth, depthUnit: 'cm',
+      beds: 1, bufferPercent,
+    });
+
+    expect(res.litres).toBeCloseTo(litres, 8);
+    expect(res.bags.find((bag) => bag.litresPerBag === bagSize)?.bagsNeeded).toBe(count);
+  });
+
   it('supports circular beds, imperial units, multiple beds, and settling buffer', () => {
     const res = calculateSoilVolume({
       shape: 'circle',
