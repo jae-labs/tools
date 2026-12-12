@@ -49,6 +49,9 @@ test('calculates daily availability from recorded downtime', async ({ page }) =>
 
   await expect(page.getByText('99.91667%', { exact: true })).toBeVisible();
   await expect(page.locator('#tool-output').getByText('Daily (24h)', { exact: true })).toBeVisible();
+
+  await page.locator('#sla-reverse-down').fill('144 seconds');
+  await expect(page.getByText('99.83333%', { exact: true })).toBeVisible();
 });
 
 test('schedules three Australian workdays for exactly 22.8 hours', async ({ page }) => {

@@ -230,7 +230,8 @@ export function parseDurationString(raw: string): number {
     return secs;
   }
 
-  const tokenRegex = /(\d+(?:\.\d+)?)\s*(ms|d|day|days|h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)/g;
+  // Read the complete unit before advancing to the next number (e.g. "1hour30min").
+  const tokenRegex = /(\d+(?:\.\d+)?)\s*(ms|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])/g;
   let totalSeconds = 0;
   let matchedChars = 0;
 
