@@ -30,6 +30,39 @@ test('finds no matching tool and restores the list when search is cleared', asyn
   await expect(page.getByRole('option', { name: 'Unit Converter' })).toBeVisible();
 });
 
+test('reloads a deep-linked editor and preserves edits until a second Escape', async ({ page }) => {
+  await page.goto('/?view=compact#jsonbrowser');
+  const editor = page.getByPlaceholder('Paste any JSON object or array here...');
+  await expect(editor).toBeVisible();
+
+  await page.reload();
+  await expect(page).toHaveURL(/\/\?view=compact#jsonbrowser$/);
+  await expect(editor).toBeVisible();
+
+  const inventory = '{"fruit":"pear","count":3}';
+  await editor.fill(inventory);
+  const pear = page.getByRole('button', { name: /fruit.*"pear"/ });
+  await expect(pear).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(editor).not.toBeFocused();
+  await expect(editor).toHaveValue(inventory);
+  await expect(pear).toBeVisible();
+  await expect(page).toHaveURL(/\/\?view=compact#jsonbrowser$/);
+
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/\?view=compact$/);
+  await expect(editor).toBeHidden();
+
+  const search = page.getByRole('textbox', { name: 'Fuzzy search tools' });
+  await search.fill('JSON & Data Toolkit');
+  await expect(page.getByRole('option', { name: 'JSON & Data Toolkit' })).toBeVisible();
+  await search.press('Enter');
+  await expect(page).toHaveURL(/\/\?view=compact#jsonsort$/);
+  await page.getByRole('tab', { name: 'Tree Browser' }).click();
+  await expect(editor).toBeVisible();
+});
+
 test('converts a color and applies a change to alpha', async ({ page }) => {
   await page.goto('/#color');
 
