@@ -406,6 +406,33 @@ test('recalculates bag quantities and cost for multiple beds with settling', asy
   await expect(shopping).toContainText('€105');
 });
 
+test('edits the optional paint price with custom coverage selected', async ({ page }) => {
+  await page.goto('/#paint');
+  await page.getByRole('button', { name: 'Feature Wall (4×2.4m)', exact: true }).click();
+  await page.getByLabel('Coats', { exact: true }).selectOption('1');
+  await page.getByLabel('Wastage Buffer').selectOption('0');
+
+  const price = page.getByLabel('Price (€ / L, opt.)', { exact: true });
+  const finish = page.getByLabel('Paint Type / Finish');
+  const cost = page.getByText('Est. Cost', { exact: true }).locator('..');
+  await price.fill('10');
+  await expect(cost.getByText('€10.00', { exact: true })).toBeVisible();
+
+  await finish.selectOption('custom');
+  await page.getByLabel('Coverage (m²/L)').fill('4');
+  await expect(price).toHaveValue('10');
+  await expect(cost.getByText('€25.00', { exact: true })).toBeVisible();
+  await price.fill('0');
+  await expect(cost.getByText('--', { exact: true })).toBeVisible();
+  await price.fill('12');
+  await expect(cost.getByText('€30.00', { exact: true })).toBeVisible();
+
+  await finish.selectOption('matt');
+  await expect(page.getByLabel('Coverage (m²/L)')).toHaveCount(0);
+  await expect(price).toHaveValue('12');
+  await expect(cost.getByText('€12.00', { exact: true })).toBeVisible();
+});
+
 test('does not buy an extra soil bag for a bed that takes exactly 40 litres', async ({ page }) => {
   await page.goto('/#soil');
   await page.getByLabel('Settling +%').selectOption('0');
