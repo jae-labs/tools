@@ -193,6 +193,24 @@ describe('ID generator and permissions calculator controls', () => {
     expect(output.innerHTML).toContain(`>${copied}</code>`);
   });
 
+  it('keeps symbolic input and the read controls in sync with the displayed mode', () => {
+    const { controls, output, field } = mount(mountChmodTool);
+    field('chmod-path-input').fire('change', 'sample.txt');
+    field('chmod-sym-input').fire('input', 'rw-r-----');
+    expect(output.innerHTML).toContain('chmod 640 sample.txt');
+
+    const groupRead = controls.querySelectorAll('[data-chmod]')
+      .find((bit) => bit.dataset.chmod === 'group.read');
+    expect(groupRead).toBeDefined();
+    groupRead!.checked = false;
+    groupRead!.fire('change');
+    expect(output.innerHTML).toContain('chmod 600 sample.txt');
+    expect(output.innerHTML).not.toContain('chmod 640 sample.txt');
+
+    field('chmod-sym-input').fire('input', 'invalid');
+    expect(output.innerHTML).toContain('chmod 600 sample.txt');
+  });
+
   it('updates the displayed permission commands without accepting an invalid mode', () => {
     const { output, clipboard, field } = mount(mountChmodTool);
     field('chmod-path-input').fire('change', 'notes.txt');
