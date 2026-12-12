@@ -38,4 +38,30 @@ describe('JSON Browser helpers', () => {
     expect(res.ancestorPaths.has('$.service.nodes[0]')).toBe(true);
     expect(res.ancestorPaths.has('$.other')).toBe(false);
   });
+  it('finds matching object and array keys without treating their unmatched children as matches', () => {
+    const sample = {
+      display: {
+        'Theme "dark"': { accent: 'blue' },
+        themeColors: ['green', 'blue'],
+      },
+      ignored: { label: 'summer' },
+    };
+
+    const { matchedPaths, ancestorPaths } = searchJsonTree(sample, '  THEME  ');
+
+    expect([...matchedPaths].sort()).toEqual(['$.display.themeColors', '$.display["Theme \\"dark\\""]']);
+    expect([...ancestorPaths].sort()).toEqual(['$', '$.display']);
+  });
+
+  it('matches a null array value and clears all results for a blank query', () => {
+    const sample = { values: [0, null, false] };
+
+    const match = searchJsonTree(sample, 'NULL');
+    expect([...match.matchedPaths]).toEqual(['$.values[1]']);
+    expect([...match.ancestorPaths].sort()).toEqual(['$', '$.values']);
+
+    const cleared = searchJsonTree(sample, '  ');
+    expect([...cleared.matchedPaths]).toEqual([]);
+    expect([...cleared.ancestorPaths]).toEqual([]);
+  });
 });
