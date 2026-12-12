@@ -27,4 +27,19 @@ describe('Fuzzy search scoring', () => {
     });
     expect(noMatch).toBe(0);
   });
+  it('ranks a word boundary ahead of an earlier match embedded in a word', () => {
+    const separateWord = scoreFuzzyCandidate('meter', { primary: 'Garden Depth Meter' });
+    const embeddedWord = scoreFuzzyCandidate('meter', { primary: 'Thermometer' });
+
+    expect(embeddedWord).toBeGreaterThan(0);
+    expect(separateWord).toBeGreaterThan(embeddedWord);
+  });
+
+  it('prioritizes a compact tool name over a looser subsequence for the same abbreviation', () => {
+    const compact = scoreFuzzyCandidate('scl', { primary: 'Scale' });
+    const loose = scoreFuzzyCandidate('scl', { primary: 'Soil Calculator' });
+
+    expect(loose).toBeGreaterThan(0);
+    expect(compact).toBeGreaterThan(loose);
+  });
 });
