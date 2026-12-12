@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   BANDWIDTH_UNITS,
@@ -28,5 +29,32 @@ describe('unit converter', () => {
     expect(secs).toBe(80);
     expect(formatDuration(80)).toBe('1m 20s');
     expect(formatDuration(3661)).toBe('1h 1m 1s');
+  });
+
+  it('keeps transfer time invariant across equivalent binary, decimal, and bit inputs', () => {
+    fc.assert(fc.property(
+      fc.integer({ min: 0, max: 4096 }),
+      fc.integer({ min: 1, max: 256 }),
+      (sizeMiB, speedMiBPerSecond) => {
+        // IEC MiB and SI MB/Mb represent the same physical quantities here.
+        const sizes = [
+          [sizeMiB, 'MiB'],
+          [sizeMiB * 1_048_576 / 1_000_000, 'MB'],
+          [sizeMiB * 8_388_608 / 1_000_000, 'Mb'],
+        ] as const;
+        const speeds = [
+          [speedMiBPerSecond, 'MiB/s'],
+          [speedMiBPerSecond * 1_048_576 / 1_000_000, 'MB/s'],
+          [speedMiBPerSecond * 8_388_608 / 1_000_000, 'Mbps'],
+        ] as const;
+        const expectedSeconds = sizeMiB / speedMiBPerSecond;
+
+        for (const [size, sizeUnit] of sizes) {
+          for (const [speed, speedUnit] of speeds) {
+            expect(estimateTransferSeconds(size, sizeUnit, speed, speedUnit)).toBeCloseTo(expectedSeconds, 9);
+          }
+        }
+      },
+    ), { seed: 0x5eed, numRuns: 120 });
   });
 });
