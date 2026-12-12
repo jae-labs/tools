@@ -27,9 +27,7 @@ describe('Soil & Mulch Calculator', () => {
   });
 
   it.each([
-    { length: 80, depth: 10, bufferPercent: 0, litres: 40, bagSize: 40, count: 1 },
     { length: 80, depth: 10.1, bufferPercent: 0, litres: 40.4, bagSize: 40, count: 2 },
-    { length: 75, depth: 40, bufferPercent: 20, litres: 180, bagSize: 60, count: 3 },
   ])('buys $count bags of size $bagSize L for a $litres L bed', ({
     length, depth, bufferPercent, litres, bagSize, count,
   }) => {

@@ -165,12 +165,13 @@ export function mountPaintTool(controlsEl: HTMLElement, outputEl: HTMLElement): 
                   <input id="paint-custom-cov" type="number" step="0.5" min="1" value="${inputs.customCoverageM2PerL}" class="cyber-input !py-2 !text-sm text-center" />
                 </label>
               `
-              : ''
+              : `
+                <label class="flex flex-col gap-1">
+                  <span class="font-fira text-[10px] uppercase tracking-wider text-[#858585]">Price (€ / L, opt.)</span>
+                  <input id="paint-price" type="number" step="0.5" min="0" value="${pricePerLitre || ''}" placeholder="e.g. 12" class="cyber-input !py-2 !text-sm text-center" />
+                </label>
+              `
           }
-          <label class="flex flex-col gap-1">
-            <span class="font-fira text-[10px] uppercase tracking-wider text-[#858585]">Price (€ / L, opt.)</span>
-            <input id="paint-price" type="number" step="0.5" min="0" value="${pricePerLitre || ''}" placeholder="e.g. 12" class="cyber-input !py-2 !text-sm text-center" />
-          </label>
           ${
             inputs.mode === 'room'
               ? `

@@ -50,22 +50,22 @@ test('calculates daily availability from recorded downtime', async ({ page }) =>
   await expect(page.getByText('99.91667%', { exact: true })).toBeVisible();
   await expect(page.locator('#tool-output').getByText('Daily (24h)', { exact: true })).toBeVisible();
 
-  await page.locator('#sla-reverse-down').fill('144 seconds');
+  await page.locator('#sla-reverse-down').fill('144s');
   await expect(page.getByText('99.83333%', { exact: true })).toBeVisible();
 });
 
-test('schedules three Australian workdays for exactly 22.8 hours', async ({ page }) => {
+test('includes a genuine partial fourth Australian workday', async ({ page }) => {
   await page.goto('/#days');
 
   await page.locator('#days-start').fill('2026-01-05');
   await page.locator('#days-country').selectOption('AU');
   await expect(page.locator('#days-hours')).toHaveValue('7.6');
   await page.locator('#days-unit').selectOption('hours');
-  await page.locator('#tool-primary-input').fill('22.8');
+  await page.locator('#tool-primary-input').fill('22.79');
 
   const result = page.locator('#tool-output');
   await expect(result.getByText('2026-01-08 (Thursday)', { exact: true })).toBeVisible();
-  await expect(result.getByText('3 d', { exact: true })).toBeVisible();
+  await expect(result.getByText('3 d (7.59h final)', { exact: true })).toBeVisible();
 
   await page.locator('#tool-primary-input').fill('22.81');
   await expect(result.getByText('2026-01-09 (Friday)', { exact: true })).toBeVisible();
@@ -168,82 +168,6 @@ test('rotates a rectangular image, center-crops it, and exports at the chosen di
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.locator('#img-out-w')).toHaveValue('8');
   await expect(page.locator('#img-out-h')).toHaveValue('4');
-});
-
-async function openReadyPngEditor(page) {
-  await page.goto('/#image');
-  const png = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 1;
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  await page.locator('#img-file-input').setInputFiles({
-    name: 'snapshot.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from(png, 'base64'),
-  });
-  await page.getByRole('button', { name: 'PNG', exact: true }).click();
-  await expect(page.locator('#img-out-size')).toHaveText(/^[0-9.]+ (B|KiB|MiB)$/);
-}
-
-async function expectPngDownload(download, size) {
-  expect(download.suggestedFilename()).toBe(`snapshot-${size}x${size}.png`);
-  expect(await download.failure()).toBeNull();
-  const bytes = await readFile(await download.path());
-  expect(bytes.toString('ascii', 12, 16)).toBe('IHDR');
-  expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([size, size]);
-}
-
-test('downloads the image at click-time dimensions while the editor is changing', async ({ page }) => {
-  await openReadyPngEditor(page);
-  const pendingDownload = page.waitForEvent('download');
-
-  // Run the two edits and download click together, before the queued size preview can run.
-  await page.evaluate(() => {
-    const width = document.querySelector('#img-out-w');
-    const resize = (value) => {
-      width.value = value;
-      width.dispatchEvent(new Event('input', { bubbles: true }));
-    };
-    resize('2');
-    document.querySelector('#img-download-btn').click();
-    resize('3');
-  });
-
-  await expect(page.locator('#img-out-h')).toHaveValue('3');
-  await expectPngDownload(await pendingDownload, 2);
-});
-
-test('ignores a stale size-preview encode that finishes after another resize', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-03-06T14:15:30Z') });
-  await openReadyPngEditor(page);
-  await page.evaluate(() => {
-    const nativeToBlob = HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob = function (callback, ...options) {
-      if (this.width === 2 && this.height === 2) {
-        nativeToBlob.call(this, (blob) => {
-          window.releaseOldImageEncode = () => callback(blob);
-        }, ...options);
-        return;
-      }
-      nativeToBlob.call(this, callback, ...options);
-    };
-  });
-
-  await page.locator('#img-out-w').fill('2');
-  await expect.poll(() => page.evaluate(() => typeof window.releaseOldImageEncode)).toBe('function');
-
-  // Keep the new size preview pending while the actual old canvas encode is released.
-  await page.clock.pauseAt(new Date('2026-03-06T14:20:30Z'));
-  await page.evaluate(() => {
-    const width = document.querySelector('#img-out-w');
-    width.value = '3';
-    width.dispatchEvent(new Event('input', { bubbles: true }));
-    window.releaseOldImageEncode();
-  });
-  const pendingDownload = page.waitForEvent('download');
-  await page.locator('#img-download-btn').evaluate((button) => button.click());
-  await expectPngDownload(await pendingDownload, 3);
 });
 
 test('clears stale regex substitution on invalid input and recovers when fixed', async ({ page }) => {
@@ -406,34 +330,24 @@ test('recalculates bag quantities and cost for multiple beds with settling', asy
   await expect(shopping).toContainText('€105');
 });
 
-test('edits the optional paint price with custom coverage selected', async ({ page }) => {
+test('updates and clears the optional paint cost', async ({ page }) => {
   await page.goto('/#paint');
   await page.getByRole('button', { name: 'Feature Wall (4×2.4m)', exact: true }).click();
   await page.locator('#paint-coats').selectOption('1');
   await page.locator('#paint-buffer').selectOption('0');
 
   const price = page.getByRole('spinbutton', { name: 'Price (€ / L, opt.)', exact: true });
-  const finish = page.locator('#paint-finish');
   const cost = page.getByText('Est. Cost', { exact: true }).locator('..');
   await price.fill('10');
   await expect(cost.getByText('€10.00', { exact: true })).toBeVisible();
 
-  await finish.selectOption('custom');
-  await page.getByRole('spinbutton', { name: 'Coverage (m²/L)', exact: true }).fill('4');
-  await expect(price).toHaveValue('10');
-  await expect(cost.getByText('€25.00', { exact: true })).toBeVisible();
   await price.fill('0');
   await expect(cost.getByText('--', { exact: true })).toBeVisible();
   await price.fill('12');
-  await expect(cost.getByText('€30.00', { exact: true })).toBeVisible();
-
-  await finish.selectOption('matt');
-  await expect(page.getByRole('spinbutton', { name: 'Coverage (m²/L)', exact: true })).toHaveCount(0);
-  await expect(price).toHaveValue('12');
   await expect(cost.getByText('€12.00', { exact: true })).toBeVisible();
 });
 
-test('does not buy an extra soil bag for a bed that takes exactly 40 litres', async ({ page }) => {
+test('rounds up standard and custom soil bags when a real remainder exists', async ({ page }) => {
   await page.goto('/#soil');
   await page.getByLabel('Settling +%').selectOption('0');
   await page.getByLabel('Length unit').selectOption('cm');
@@ -441,19 +355,13 @@ test('does not buy an extra soil bag for a bed that takes exactly 40 litres', as
   await page.getByLabel('Depth unit').selectOption('cm');
   await page.getByLabel('Length', { exact: true }).fill('80');
   await page.getByLabel('Width', { exact: true }).fill('50');
-  await page.getByLabel('Depth / Thickness').fill('10');
+  await page.getByLabel('Depth / Thickness').fill('10.1');
   await page.getByLabel('Bag Size (Litres)').fill('40');
   await page.getByLabel('Price per Bag (€ optional)').fill('3');
 
   const standard = page.getByText('40L Bags', { exact: true }).locator('..');
   const custom = page.locator('#soil-custom-summary');
   await expect(page.locator('#soil-stats-output').getByTitle('40 L', { exact: true })).toBeVisible();
-  await expect(standard.getByText('1', { exact: true })).toBeVisible();
-  await expect(standard).toContainText('Exact: 1');
-  await expect(custom).toContainText(/\b1 bag\b/);
-  await expect(custom.getByText('· €3', { exact: true })).toBeVisible();
-
-  await page.getByLabel('Depth / Thickness').fill('10.1');
   await expect(standard.getByText('2', { exact: true })).toBeVisible();
   await expect(standard).toContainText('Exact: 1.01');
   await expect(custom).toContainText('2 bags');

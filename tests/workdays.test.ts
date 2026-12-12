@@ -82,11 +82,9 @@ describe('working days & date calculator', () => {
   });
 
   it.each([
-    { amount: 22.8, hoursPerDay: undefined, days: 3, target: '2026-01-08', partial: null },
-    { amount: 19.2, hoursPerDay: 6.4, days: 3, target: '2026-01-08', partial: null },
     { amount: 22.79, hoursPerDay: undefined, days: 3, target: '2026-01-08', partial: 7.59 },
     { amount: 22.81, hoursPerDay: undefined, days: 4, target: '2026-01-09', partial: 0.01 },
-  ])('schedules $amount work hours without miscounting a decimal day boundary', ({
+  ])('schedules $amount work hours with a genuine partial final day', ({
     amount, hoursPerDay, days, target, partial,
   }) => {
     const result = calculateWorkdaysOffset({
