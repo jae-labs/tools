@@ -18,6 +18,8 @@
 
 A collection of network diagnostics and everyday utilities, available at [tools.justanother.engineer](https://tools.justanother.engineer).
 
+The browser’s Data Format Converter preserves newlines inside quoted CSV cells. An unfinished quoted field shows an error and keeps the previous valid output available to copy.
+
 ## Stack
 
 - **Runtime & hosting:** Bun, Prisma Compute

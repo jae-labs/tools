@@ -647,6 +647,8 @@ export function mountDataConvertTool(controlsEl: HTMLElement, outputEl: HTMLElem
     2,
   );
 
+  let lastResult: { text: string; format: DataFormat } | undefined;
+
   const render = () => {
     controlsEl.innerHTML = `
       <div class="flex flex-col gap-3">
@@ -674,24 +676,30 @@ export function mountDataConvertTool(controlsEl: HTMLElement, outputEl: HTMLElem
     const fromEl = document.getElementById('dc-from') as HTMLSelectElement;
     const toEl = document.getElementById('dc-to') as HTMLSelectElement;
 
+    const renderResult = ({ text, format }: { text: string; format: DataFormat }, previous = false) => {
+      const panel = `
+        <div class="rounded-xl border border-white/10 bg-[#050505] overflow-hidden">
+          <div class="flex items-center justify-between px-4 py-2 border-b border-white/10 bg-black/60">
+            <span class="font-fira text-[10px] uppercase tracking-[0.18em] text-[#00ffff]">${escapeHtml((previous ? 'Previous ' : '') + format.toUpperCase())} Output</span>
+            <button id="dc-copy" type="button" class="rounded border border-white/15 bg-black px-2.5 py-0.5 font-fira text-[10px] text-[#f3eb2c] cursor-pointer">COPY</button>
+          </div>
+          <pre class="p-4 font-fira text-xs text-[#e0e0e0] overflow-x-auto leading-relaxed whitespace-pre-wrap break-words max-h-[380px] overflow-y-auto">${escapeHtml(text)}</pre>
+        </div>
+      `;
+      outputEl.innerHTML = previous ? outputEl.innerHTML + panel : panel;
+      document.getElementById('dc-copy')?.addEventListener('click', (e) => {
+        void copyText(text, e.currentTarget as HTMLElement, 'COPY');
+      });
+    };
+
     const updateOutput = () => {
       sourceText = inputEl.value;
       try {
-        const converted = convertDataFormat(sourceText, fromFmt, toFmt);
-        outputEl.innerHTML = `
-          <div class="rounded-xl border border-white/10 bg-[#050505] overflow-hidden">
-            <div class="flex items-center justify-between px-4 py-2 border-b border-white/10 bg-black/60">
-              <span class="font-fira text-[10px] uppercase tracking-[0.18em] text-[#00ffff]">${escapeHtml(toFmt.toUpperCase())} Output</span>
-              <button id="dc-copy" type="button" class="rounded border border-white/15 bg-black px-2.5 py-0.5 font-fira text-[10px] text-[#f3eb2c] cursor-pointer">COPY</button>
-            </div>
-            <pre class="p-4 font-fira text-xs text-[#e0e0e0] overflow-x-auto leading-relaxed whitespace-pre-wrap break-words max-h-[380px] overflow-y-auto">${escapeHtml(converted)}</pre>
-          </div>
-        `;
-        document.getElementById('dc-copy')?.addEventListener('click', (e) => {
-          void copyText(converted, e.currentTarget as HTMLElement, 'COPY');
-        });
+        lastResult = { text: convertDataFormat(sourceText, fromFmt, toFmt), format: toFmt };
+        renderResult(lastResult);
       } catch (err) {
         showError(outputEl, err instanceof Error ? err.message : 'Conversion failed.');
+        if (fromFmt === 'csv' && lastResult) renderResult(lastResult, true);
       }
     };
 

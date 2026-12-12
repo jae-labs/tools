@@ -76,6 +76,20 @@ describe('convertDataFormat', () => {
     expect(convertDataFormat('[1,2]', 'json', 'csv')).toBe('value\n1\n2');
   });
 
+  it('preserves quoted LF and CRLF while skipping blank records and retaining scalar coercion', () => {
+    const csv = 'id,note,count\r\nA,"first\r\nsecond",2\r\n\r\nB,"first\nsecond",\r\nC,"",0';
+    expect(JSON.parse(convertDataFormat(csv, 'csv', 'json'))).toEqual([
+      { id: 'A', note: 'first\r\nsecond', count: 2 },
+      { id: 'B', note: 'first\nsecond', count: null },
+      { id: 'C', note: null, count: 0 },
+    ]);
+  });
+
+  it('reports an unterminated quoted field instead of absorbing the remaining records', () => {
+    expect(() => convertDataFormat('id,note\nA,"unfinished\nB,another row', 'csv', 'json'))
+      .toThrow('Unterminated quoted CSV field');
+  });
+
   it('writes escaped XML text, repeats array tags, and decodes XML input', () => {
     const xml = convertDataFormat(JSON.stringify({ root: { '3 labels': ['A & B', '<C>'], empty: null } }), 'json', 'xml');
     expect(xml).toContain('<item_3_labels>A &amp; B</item_3_labels>');
