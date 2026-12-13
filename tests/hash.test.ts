@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createHash, createHmac } from 'node:crypto';
+import fc from 'fast-check';
 import { createApp } from '../src/server/app.ts';
 import {
   computeAllHashes,
@@ -11,6 +13,30 @@ import {
 } from '../src/shared/hash.ts';
 
 describe('hash generator', () => {
+  it('hashes only selected byte views', async () => {
+    const view = (bytes: Uint8Array) => {
+      const padded = new Uint8Array(bytes.length + 2);
+      padded[0] = 0xa5;
+      padded[padded.length - 1] = 0x5a;
+      padded.set(bytes, 1);
+      return padded.subarray(1, padded.length - 1);
+    };
+    const encode = (value: string) => new TextEncoder().encode(value);
+    expect(await computeHash('sha256', view(encode('abc')))).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
+    expect(await computeHash('sha256', view(encode('what do ya want for nothing?')), { key: view(encode('Jefe')) })).toBe(
+      '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843',
+    );
+    await fc.assert(fc.asyncProperty(
+      fc.uint8Array({ maxLength: 128 }), fc.uint8Array({ minLength: 1, maxLength: 64 }),
+      async (data, key) => {
+        expect(await computeHash('sha256', view(data))).toBe(createHash('sha256').update(data).digest('hex'));
+        expect(await computeHash('sha256', view(data), { key: view(key) })).toBe(createHmac('sha256', key).update(data).digest('hex'));
+      },
+    ), { seed: 0x5eed, numRuns: 32 });
+  });
+
   it('matches RFC 1321 MD5 test vectors', async () => {
     expect(await computeHash('md5', '')).toBe('d41d8cd98f00b204e9800998ecf8427e');
     expect(await computeHash('md5', 'a')).toBe('0cc175b9c0f1b6a831c399e269772661');
