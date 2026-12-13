@@ -65,6 +65,15 @@ describe('hash generator', () => {
     expect(matchExpectedHash('deadbeef', res.digests)).toBeNull();
   });
 
+  it('matches Base64 case-sensitively while retaining case-insensitive hex', async () => {
+    const result = await computeAllHashes('hello world', { encoding: 'base64' });
+    const sha = result.digests.find(entry => entry.algorithm === 'sha256')!;
+    expect(matchExpectedHash(sha.digest, result.digests)).toBe('sha256');
+    const changed = sha.digest.replace(/[a-zA-Z]/, c => c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase());
+    expect(matchExpectedHash(changed, result.digests)).toBeNull();
+    expect(matchExpectedHash(sha.hex.toUpperCase(), result.digests)).toBe('sha256');
+  });
+
   it('exposes /api/hash endpoint for all and single algorithms', async () => {
     const app = createApp();
 
