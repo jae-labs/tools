@@ -286,7 +286,7 @@ export function matchExpectedHash(
   if (!trimmed) return null;
   const lower = trimmed.toLowerCase();
   for (const entry of digests) {
-    if (entry.hex === lower || entry.digest === trimmed || entry.digest.toLowerCase() === lower) {
+    if (entry.hex === lower || entry.digest === trimmed) {
       return entry.algorithm;
     }
   }
