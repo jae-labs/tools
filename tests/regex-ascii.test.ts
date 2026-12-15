@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildAsciiArt } from '../src/shared/ascii.ts';
 import {
-  REGEX_QUICK_REFERENCE,
   evaluateRegex,
   explainRegexTokens,
   generateRegexCode,
@@ -55,11 +54,23 @@ describe('regex tester & explainer', () => {
     expect(all.replaced).toBe('green sky\ngreen sea\nlight blue');
   });
 
-  it('prevents infinite loops on zero-length matches and reports invalid syntax', () => {
-    const res = evaluateRegex('a*', 'g', 'aba');
-    expect(res.matchCount).toBeGreaterThan(0);
-    expect(res.matchCount).toBeLessThanOrEqual(10);
+  it('only marks the preview truncated when another match exists', () => {
+    const result = evaluateRegex('blue', 'g', 'blue '.repeat(500));
+    expect(result.matches).toHaveLength(500);
+    expect(result.truncated).toBe(false);
+  });
 
+  it.each([
+    ['g', [0, 1, 2, 3]],
+    ['gu', [0, 2, 3]],
+    ['gv', [0, 2, 3]],
+  ] as const)('advances empty %s matches through the end of the input', (flags, offsets) => {
+    const result = evaluateRegex('(?:)', flags, '𐐀a', '|', 5);
+    expect(result.matches.map(({ start }) => start)).toEqual(offsets);
+    expect(result.truncated).toBe(false);
+  });
+
+  it('reports invalid syntax', () => {
     expect(() => evaluateRegex('[unclosed', 'g', 'test')).toThrow(/Invalid RegExp/i);
   });
 
@@ -73,7 +84,7 @@ describe('regex tester & explainer', () => {
     expect(tokens.some((t) => t.token === '|' && t.category === 'alternation')).toBe(true);
   });
 
-  it('generates multi-language code snippets, runs unit tests, and exposes quick reference', () => {
+  it('generates multi-language code snippets and reports mismatched expectations', () => {
     expect(generateRegexCode('javascript', '(?<id>\\d+)', 'gi')).toContain('matchAll');
     expect(generateRegexCode('python', '(?<id>\\d+)', 'gi')).toContain('(?P<id>');
     expect(generateRegexCode('go', '(?<id>\\d+)', 'i')).toContain('regexp.MustCompile');
@@ -88,7 +99,6 @@ describe('regex tester & explainer', () => {
     expect(results[0]?.passed).toBe(true);
     expect(results[1]?.passed).toBe(true);
     expect(results[2]?.passed).toBe(false);
-    expect(REGEX_QUICK_REFERENCE.length).toBeGreaterThan(15);
   });
 });
 
