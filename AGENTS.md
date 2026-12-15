@@ -79,7 +79,7 @@ Apply these defaults to new code and tests while preserving platform- or API-req
 
 ## Commands
 
-- `npm ci` — install dependencies
+- `make ci` — install locked dependencies, run `tests/ci-tools.test.mjs`, and run `npm run check`
 - `npm run dev` — build and start local Prisma emulator
 
 ## Constraints
@@ -91,4 +91,4 @@ Apply these defaults to new code and tests while preserving platform- or API-req
 
 ## Testing
 
-- Run `npm run check` for lint, type checking, Vitest, and build. Run `npm run test:browser` for the required Chromium user-flow tests.
+- Run `make ci` (or `npm run check` for lint, type checking, Vitest, and build). Run `npm run test:browser` for the required Chromium user-flow tests.
