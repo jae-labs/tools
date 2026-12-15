@@ -67,25 +67,6 @@ Install [Bun](https://bun.sh/). Resolved dependencies are in [`package-lock.json
 
 3. Open the local URL printed in the terminal, usually `http://localhost:3000`.
 
-4. Run the full verification suite before pushing.
-
-   ```bash
-   npm run check
-   ```
-
-Common commands:
-
-| Command | Purpose |
-| --- | --- |
-| `npm ci` | Install locked dependencies |
-| `npm run dev` | Build and start local Prisma Compute emulator |
-| `npm run lint` | Run Oxlint |
-| `npm run typecheck` | Run TypeScript type checking |
-| `npm run test:run` | Run unit tests once |
-| `npm run build` | Build client and server bundles into `dist/` |
-| `npm run check` | Run lint, typecheck, tests, and build |
-| `npm run deploy` | Run full check and deploy to Prisma Compute |
-
 ## Project Structure
 
 ```text
@@ -103,10 +84,6 @@ public/                             static assets
 .github/workflows/prisma-deploy.yml CI checks and Prisma Compute deployment
 .github/dependabot.yml              Weekly npm and GitHub Actions updates
 ```
-
-## Deployment
-
-- **Production:** [tools.justanother.engineer](https://tools.justanother.engineer)
 
 ## Contributing
 
