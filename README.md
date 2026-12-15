@@ -31,22 +31,14 @@ A collection of network diagnostics and everyday utilities, available at [tools.
 
 ## Quick Start
 
-Node.js requirements are in [`package.json`](package.json) and the CI version is in [`.nvmrc`](.nvmrc).
-Install [Bun](https://bun.sh/). Resolved dependencies are in [`package-lock.json`](package-lock.json).
+Install the Node.js version in [`.nvmrc`](.nvmrc) and [Bun](https://bun.sh/), then run:
 
-1. Install dependencies.
+```bash
+npm ci
+npm run dev
+```
 
-   ```bash
-   npm ci
-   ```
-
-2. Build and start the local emulator.
-
-   ```bash
-   npm run dev
-   ```
-
-3. Open the local URL printed in the terminal, usually `http://localhost:3000`.
+Open the local URL printed in the terminal, usually `http://localhost:3000`.
 
 ## Project Structure
 
