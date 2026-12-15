@@ -2,9 +2,13 @@ name: Deploy
 
 on:
   push:
-    branches:
-      - main
-
+    branches: [main]
+    paths-ignore:
+      - AGENTS.md
+      - README.md
+      - 'docs/**/*.md'
+      - '.github/workflows/**'
+      - '.github/dependabot.yml'
 
 permissions: {}
 
