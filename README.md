@@ -24,29 +24,10 @@ A collection of network diagnostics and everyday utilities, available at [tools.
 - **Frontend:** TypeScript, Vite, Tailwind CSS, Three.js, Leaflet
 - **Tooling:** Vitest, Oxlint, GitHub Actions
 
-## Endpoints
+## API
 
-| Endpoint | Response |
-| --- | --- |
-| `GET /api/me` | JSON with visitor `client` IP info and `geo` metadata |
-| `GET /api/info` | JSON with `client`, `geo`, `connection`, and sanitized `headers` |
-| `GET /api/ping?host=H&count=N` | JSON RTT probe results (ICMP with TCP connect fallback) or speed probe when `host` is omitted |
-| `GET /api/traceroute?host=H` | JSON hop-by-hop route trace (supports `?hop=N` for live stepping) |
-| `GET /api/dns?host=H&type=ALL` | JSON DNS records with TTLs (`A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `SOA`, `CAA`, `SRV`, `PTR`) |
-| `GET /api/propagation?host=H&type=A` | JSON global DNS propagation results across 6 Prisma Compute regions & 9 public resolvers (supports `offset`/`limit` & `expected`) |
-| `GET /api/whois?query=Q` | JSON WHOIS / RDAP registration summary and raw record |
-| `GET /api/port?host=H&ports=80,443` | JSON TCP port reachability and latency |
-| `GET /api/reverse?ip=IP` | JSON PTR hostnames and FCrDNS verification |
-| `GET /api/proxy?ip=IP` | JSON proxy header, open proxy port, and ASN risk signals |
-| `GET /api/rbl?target=T` | JSON multi-zone DNSBL / domain blocklist lookup results (supports `offset`/`limit` batching) |
-| `GET/POST /api/spf` | JSON RFC 7208 SPF policy test (`domain`, optional `ip`, `sender`, `helo`, `record` custom policy) |
-| `GET /api/geo?target=T` | JSON geolocation, ASN, and ISP metadata |
-| `GET /api/download?bytes=N` | Streams `N` incompressible bytes with `Cache-Control: no-store, no-transform` |
-| `POST /api/upload` | Consumes body stream and returns JSON throughput summary |
-| `GET /api/bandwidth?bytes=N` | Alias for `GET /api/download` |
-| `GET /api/subnet?cidr=C` | JSON IPv4/IPv6 CIDR, masks, binary octets, and subnet splits |
-| `GET /api/sla?pct=99.9` | JSON SLA uptime/downtime intervals (`?compare=99.99` or reverse `?down=45m&period=monthly`) |
-| `GET /api/epoch?ts=1700000000` | JSON Unix epoch timestamp conversion (`?ts=...` or `?date=...`, auto-detects s/ms/µs/ns) |
+- **Interactive API Explorer:** [tools.justanother.engineer/#api](https://tools.justanother.engineer/#api)
+- **OpenAPI 3.1 Spec:** [`GET /api/openapi.json`](https://tools.justanother.engineer/api/openapi.json)
 
 ## Quick Start
 

@@ -38,6 +38,7 @@ import {
   type PasswordType,
 } from '../shared/password.ts';
 import { calculateSubnet } from '../shared/subnet.ts';
+import { buildOpenApiDocument } from '../shared/openapi.ts';
 import { createGeoLookup, type GeoInfo } from './geo.ts';
 import { extractClientIp, normalizeIp, resolvePublicTarget } from './ip.ts';
 import { performDnsLookup, performReverseLookup } from './tools/dns.ts';
@@ -137,6 +138,20 @@ function buildConnectionInfo(request: Request, client: ReturnType<typeof extract
 
 function errorJson(message: string, status = 400): Response {
   return Response.json({ error: message }, { status, headers: JSON_HEADERS });
+}
+
+function resolveRequestOrigin(request: Request, url: URL): string {
+  const forwardedProto = request.headers
+    .get('x-forwarded-proto')
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
+  const effectiveProto =
+    forwardedProto === 'https' || forwardedProto === 'http'
+      ? `${forwardedProto}:`
+      : url.protocol;
+  const effectiveHost = request.headers.get('host')?.trim() || url.host;
+  return `${effectiveProto}//${effectiveHost}`;
 }
 
 function parsePortsParam(raw: string | null): number[] {
@@ -443,6 +458,22 @@ export function createApp(options: AppOptions = {}) {
           );
         }
 
+        if (pathname === '/api/openapi.json') {
+          if (request.method !== 'GET') {
+            return new Response(null, {
+              status: 405,
+              headers: { Allow: 'GET', ...SECURITY_HEADERS },
+            });
+          }
+          return Response.json(buildOpenApiDocument(resolveRequestOrigin(request, url)), {
+            headers: {
+              'Cache-Control': 'public, max-age=300',
+              'Access-Control-Allow-Origin': '*',
+              ...SECURITY_HEADERS,
+            },
+          });
+        }
+
         if (pathname === '/api/nodes') {
           if (request.method !== 'GET') {
             return new Response(null, {
@@ -450,18 +481,8 @@ export function createApp(options: AppOptions = {}) {
               headers: { Allow: 'GET, OPTIONS', ...regionCorsHeaders, ...SECURITY_HEADERS },
             });
           }
-          const forwardedProto = request.headers
-            .get('x-forwarded-proto')
-            ?.split(',')[0]
-            ?.trim()
-            .toLowerCase();
-          const effectiveProto =
-            forwardedProto === 'https' || forwardedProto === 'http'
-              ? `${forwardedProto}:`
-              : url.protocol;
-          const effectiveHost = hostHeader?.trim() || url.host;
           const nodes = resolveRegionNodes({
-            currentOrigin: `${effectiveProto}//${effectiveHost}`,
+            currentOrigin: resolveRequestOrigin(request, url),
             currentRegion,
           });
           return Response.json(
@@ -744,20 +765,11 @@ export function createApp(options: AppOptions = {}) {
             const offset = offsetParam !== null ? Number.parseInt(offsetParam, 10) : undefined;
             const limit = limitParam !== null ? Number.parseInt(limitParam, 10) : undefined;
 
-            const forwardedProto = request.headers
-              .get('x-forwarded-proto')
-              ?.split(',')[0]
-              ?.trim()
-              .toLowerCase();
-            const effectiveProto =
-              forwardedProto === 'https' || forwardedProto === 'http' ? `${forwardedProto}:` : url.protocol;
-            const effectiveHost = hostHeader?.trim() || url.host;
-
             const result = await performPropagationCheck(host, type, {
               expected,
               offset: Number.isFinite(offset) ? offset : undefined,
               limit: Number.isFinite(limit) ? limit : undefined,
-              currentOrigin: `${effectiveProto}//${effectiveHost}`,
+              currentOrigin: resolveRequestOrigin(request, url),
               currentRegion,
               fetchFn,
             });

@@ -5,6 +5,7 @@ import {
   ArrowDownAZ,
   ArrowLeftRight,
   Binary,
+  BookOpen,
   Braces,
   Calculator,
   CalendarClock,
@@ -116,6 +117,7 @@ import {
 } from '../shared/jsontree.ts';
 import { convertIpv4ToIpv6 } from '../shared/ipv4to6.ts';
 import { renderPropagationResults } from './tools/propagation-results.ts';
+import { mountApiExplorerTool } from './tools/api-explorer.ts';
 import { convertXmlToJson } from '../shared/xml2json.ts';
 import {
   COUNTRY_CONFIGS,
@@ -274,9 +276,10 @@ type ToolId =
   | 'password'
   | 'hash'
   | 'color'
-  | 'image';
+  | 'image'
+  | 'api';
 
-const TOOL_HASH_ALIASES: Record<string, { tool: ToolId; tab: string }> = {
+const TOOL_HASH_ALIASES: Record<string, { tool: ToolId; tab?: string }> = {
   geo: { tool: 'myip', tab: 'geo' },
   reverse: { tool: 'dns', tab: 'reverse' },
   smtp: { tool: 'spf', tab: 'smtp' },
@@ -284,6 +287,10 @@ const TOOL_HASH_ALIASES: Record<string, { tool: ToolId; tab: string }> = {
   xml2json: { tool: 'jsonsort', tab: 'convert' },
   url: { tool: 'base64', tab: 'url' },
   ipv4to6: { tool: 'subnet', tab: 'ipv4to6' },
+  openapi: { tool: 'api' },
+  swagger: { tool: 'api' },
+  endpoints: { tool: 'api' },
+  docs: { tool: 'api' },
 };
 
 type ToolCategoryId = 'network' | 'dns-security' | 'calculators' | 'datetime' | 'dev';
@@ -812,6 +819,17 @@ const TOOLS: ToolMeta[] = [
     keywords: ['image', 'crop', 'resize', 'compress', 'convert', 'png', 'jpeg', 'jpg', 'webp', 'photo', 'rotate', 'aspect'],
     presets: [],
     cliTemplate: () => `# Runs 100% locally via HTML5 Canvas — images never leave your browser`,
+  },
+  {
+    id: 'api',
+    category: 'dev',
+    name: 'API Explorer',
+    shortName: 'API Docs',
+    desc: 'Browse all HTTP endpoints, inspect OpenAPI 3.1 parameters, copy curl commands, and run live requests.',
+    icon: BookOpen,
+    keywords: ['api', 'openapi', 'swagger', 'endpoints', 'rest', 'docs', 'curl', 'http', 'schema'],
+    presets: [],
+    cliTemplate: (origin) => `curl -s "${origin}/api/openapi.json"`,
   },
 ];
 
@@ -9357,6 +9375,9 @@ function selectTool(id: ToolId, updateHash = false, initialTab?: string): void {
       break;
     case 'image':
       activeToolCleanup = mountImageTool(controlsEl, outputEl);
+      break;
+    case 'api':
+      activeToolCleanup = mountApiExplorerTool(controlsEl, outputEl);
       break;
   }
 }
