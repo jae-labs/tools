@@ -22,7 +22,6 @@ A collection of network diagnostics and everyday utilities, available at [tools.
 
 - **Runtime & hosting:** Bun, Prisma Compute
 - **Frontend:** TypeScript, Vite, Tailwind CSS, Three.js, Leaflet
-- **Tooling:** Vitest, Oxlint, GitHub Actions
 
 ## API
 
