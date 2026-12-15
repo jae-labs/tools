@@ -1,9 +1,36 @@
 ---
+glob_matcher: doublestar
+
 pre-commit:
   jobs:
     - name: lint
+      glob:
+        - "src/**"
+        - "scripts/**"
+        - "tests/**"
+        - "module.ts"
+        - "service.ts"
+        - "prisma.config.ts"
+        - "build.mjs"
+        - "vite.config.ts"
+        - "vitest.config.ts"
+        - "playwright.config.mjs"
+        - ".oxlintrc.json"
+        - "package.json"
+        - "package-lock.json"
       run: npm run lint
     - name: typecheck
+      glob:
+        - "src/**"
+        - "tests/**"
+        - "module.ts"
+        - "service.ts"
+        - "prisma.config.ts"
+        - "vite.config.ts"
+        - "vitest.config.ts"
+        - "tsconfig.json"
+        - "package.json"
+        - "package-lock.json"
       run: npm run typecheck
     - name: github-actions-lint
       glob: ".github/workflows/*.{yml,yaml}"
@@ -17,4 +44,20 @@ pre-commit:
 pre-push:
   jobs:
     - name: check
+      glob:
+        - "src/**"
+        - "public/**"
+        - "scripts/**"
+        - "tests/**"
+        - "index.html"
+        - "module.ts"
+        - "service.ts"
+        - "prisma.config.ts"
+        - "build.mjs"
+        - "vite.config.ts"
+        - "vitest.config.ts"
+        - "tsconfig.json"
+        - ".oxlintrc.json"
+        - "package.json"
+        - "package-lock.json"
       run: npm run check
