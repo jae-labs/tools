@@ -413,3 +413,17 @@ test('preserves string values in XML conversion when scalar parsing is off', asy
   await page.locator('#xml-prefix').selectOption('_');
   await expect(output).toHaveValue('{"order":{"_number":"0012","paid":"false","items":"3"}}');
 });
+
+test('browses endpoints, filters by keyword, and updates live curl in API Explorer', async ({ page }) => {
+  await page.goto('/#api');
+
+  await expect(page.locator('#workspace-title')).toHaveText('API Explorer');
+  await expect(page.locator('#api-spec-link')).toHaveAttribute('href', '/api/openapi.json');
+
+  await page.locator('#tool-primary-input').fill('/api/dns');
+  await page.locator('[data-api-toggle="get-dns"]').click();
+  await expect(page.locator('[data-api-toggle="get-dns"]')).toHaveAttribute('aria-expanded', 'true');
+
+  await page.locator('#api-param-get-dns-host').fill('example.org');
+  await expect(page.locator('[data-api-curl="get-dns"]')).toContainText('/api/dns?host=example.org&type=A');
+});
