@@ -246,14 +246,16 @@ export function evaluateRegex(
   if (flags.includes('g') || flags.includes('y')) {
     let m: RegExpExecArray | null;
     while ((m = regex.exec(testText)) !== null) {
-      matches.push(buildMatchEntry(matches.length, m));
       if (matches.length >= maxMatches) {
         truncated = true;
         break;
       }
+      matches.push(buildMatchEntry(matches.length, m));
       if (m[0].length === 0) {
         if (regex.lastIndex >= testText.length) break;
-        regex.lastIndex += 1;
+        const unicode = flags.includes('u') || flags.includes('v');
+        const point = testText.codePointAt(regex.lastIndex);
+        regex.lastIndex += unicode && point !== undefined && point > 0xffff ? 2 : 1;
       }
     }
   } else {
