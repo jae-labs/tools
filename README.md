@@ -85,10 +85,6 @@ public/                             static assets
 .github/dependabot.yml              Weekly npm and GitHub Actions updates
 ```
 
-## Deployment
-
-- **Production:** [tools.justanother.engineer](https://tools.justanother.engineer)
-
 ## Contributing
 
 See [CONTRIBUTING.md](https://github.com/jae-labs/tools?tab=contributing-ov-file).
