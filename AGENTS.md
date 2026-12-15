@@ -82,7 +82,7 @@ Apply these defaults to new code and tests while preserving platform- or API-req
 
 ## Commands
 
-- `make ci` — install locked dependencies, run `tests/ci-tools.test.mjs`, and run `npm run check`
+- `make ci` — install locked dependencies, run `tests/ci-tools.test.mjs`, and run lint, type checks, Vitest and the build
 - `npm run dev` — build and start local Prisma emulator
 
 ## Constraints

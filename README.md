@@ -58,6 +58,10 @@ public/                             static assets
 .github/dependabot.yml              Weekly npm and GitHub Actions updates
 ```
 
+## Local checks
+
+Run `make ci` to install locked dependencies, lint, type-check, test and build. After installation, use `make lint`, `make test` or `make build` individually. Run `npm run test:browser` separately for browser coverage.
+
 ## Contributing
 
 See [CONTRIBUTING.md](https://github.com/jae-labs/tools?tab=contributing-ov-file).
