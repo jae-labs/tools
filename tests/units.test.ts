@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   BANDWIDTH_UNITS,
@@ -31,11 +31,11 @@ describe('unit converter', () => {
     expect(formatDuration(3661)).toBe('1h 1m 1s');
   });
 
-  it('keeps transfer time invariant across equivalent binary, decimal, and bit inputs', () => {
-    fc.assert(fc.property(
+  it('keeps transfer time invariant across equivalent binary, decimal, and bit inputs', async () => {
+    await fc.assert(fc.asyncProperty(
       fc.integer({ min: 0, max: 4096 }),
       fc.integer({ min: 1, max: 256 }),
-      (sizeMiB, speedMiBPerSecond) => {
+      async (sizeMiB, speedMiBPerSecond) => {
         // IEC MiB and SI MB/Mb represent the same physical quantities here.
         const sizes = [
           [sizeMiB, 'MiB'],

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { decodeBase64Utf8, encodeBase64Utf8 } from '../src/shared/encoders.ts';
 
@@ -15,8 +15,8 @@ const utf8Text = fc.array(unicodeScalar, { maxLength: 48 })
   // The decoder consumes an initial UTF-8 BOM; it is not part of this lossless contract.
   .filter((text) => !text.startsWith('\uFEFF'));
 
-it('round-trips UTF-8 with reference Base64 bytes in all four encoding modes', () => {
-  fc.assert(fc.property(utf8Text, (text) => {
+it('round-trips UTF-8 with reference Base64 bytes in all four encoding modes', async () => {
+  await fc.assert(fc.asyncProperty(utf8Text, async (text) => {
     const bytes = Buffer.from(text, 'utf8');
     for (const urlSafe of [false, true]) {
       const unpadded = bytes.toString(urlSafe ? 'base64url' : 'base64').replace(/=+$/, '');
