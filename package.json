@@ -27,7 +27,7 @@
     "bcryptjs": "^3.0.3",
     "leaflet": "^1.9.4",
     "lucide": "^1.94.0",
-    "oui-data": "^2.1.83",
+    "oui-data": "^2.1.84",
     "three": "^0.187.0"
   },
   "devDependencies": {
