@@ -1,0 +1,28 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>jae-labs/.github"
+  ],
+  "packageRules": [
+    {
+      "matchPackageNames": [
+        "prisma",
+        "/^@prisma\\//"
+      ],
+      "groupName": "prisma-stack"
+    },
+    {
+      "matchPackageNames": [
+        "prisma"
+      ],
+      "allowedVersions": "!/^8\\.0\\.0-rc\\./"
+    },
+    {
+      "matchPackageNames": [
+        "@prisma/composer",
+        "@prisma/composer-prisma-cloud"
+      ],
+      "allowedVersions": "<0.41.0"
+    }
+  ]
+}

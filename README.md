@@ -54,7 +54,7 @@ prisma.config.ts                    Prisma CLI and target configuration
 public/                             static assets
 .github/workflows/ci.yml            Quality checks on main pushes and pull requests
 .github/workflows/prisma-deploy.yml CI checks and Prisma Compute deployment
-.github/dependabot.yml              Weekly npm and GitHub Actions updates
+.github/renovate.json              Daily npm and GitHub Actions updates via Renovate
 ```
 
 ## Local checks
