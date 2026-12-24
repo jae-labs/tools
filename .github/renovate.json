@@ -15,7 +15,7 @@
       "matchPackageNames": [
         "prisma"
       ],
-      "allowedVersions": "!/^8\\.0\\.0-rc\\./"
+      "allowedVersions": "<8.0.0"
     },
     {
       "matchPackageNames": [
