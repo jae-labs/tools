@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { serve } from 'bun';
 import service from '../service.ts';
 import { createApp, type StaticAssetResult } from './server/app.ts';
+import { SnakeGame } from './server/games/snake.ts';
+import { isAllowedSnakeOrigin } from './server/games/snake-origin.ts';
 
 const CLIENT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'client');
 
@@ -53,13 +55,61 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const app = createApp({ serveStatic });
+const snake = new SnakeGame();
+let snakeTimer: ReturnType<typeof setInterval> | null = null;
+let snakeConnections = 0;
+const MAX_SNAKE_CONNECTIONS = 128;
 
-serve({
+type SnakeSocket = { id: string; joined: boolean; lastMessage: number };
+
+
+const server = serve<SnakeSocket>({
   hostname: '0.0.0.0',
   port: service.port(),
   idleTimeout: 30,
   fetch(request, server) {
+    if (new URL(request.url).pathname === '/ws/snake') {
+      if (!isAllowedSnakeOrigin(request.headers.get('origin'), request.headers.get('host'))) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      if (snakeConnections >= MAX_SNAKE_CONNECTIONS) return new Response('Arena is full', { status: 503 });
+      if (server.upgrade(request, { data: { id: crypto.randomUUID(), joined: false, lastMessage: 0 } })) return;
+      return new Response('WebSocket required', { status: 400 });
+    }
     const socketAddress = server.requestIP(request);
     return app.fetch(request, socketAddress);
+  },
+  websocket: {
+    idleTimeout: 30,
+    sendPings: true,
+    maxPayloadLength: 1024,
+    backpressureLimit: 65536,
+    closeOnBackpressureLimit: true,
+    open() { snakeConnections++; },
+    message(socket, message) {
+      if (typeof message !== 'string') return;
+      const now = Date.now();
+      if (now - socket.data.lastMessage < 40) return;
+      socket.data.lastMessage = now;
+      let input: { type?: string; name?: unknown; direction?: unknown };
+      try { input = JSON.parse(message); } catch { return; }
+      if (!input || typeof input !== 'object') return;
+      if (input.type === 'join' && !socket.data.joined && typeof input.name === 'string') {
+        const name = input.name.trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20);
+        if (!name || !snake.join(socket.data.id, name)) { socket.send(JSON.stringify({ type: 'error', message: 'Choose a name or try again when space is available.' })); return; }
+        socket.data.joined = true;
+        socket.subscribe('snake');
+        socket.send(JSON.stringify({ type: 'joined', id: socket.data.id }));
+        server.publish('snake', JSON.stringify(snake.snapshot()));
+        snakeTimer ??= setInterval(() => { snake.tick(); server.publish('snake', JSON.stringify(snake.snapshot())); }, 150);
+      } else if (input.type === 'turn') snake.turn(socket.data.id, input.direction);
+      else if (input.type === 'respawn') snake.respawn(socket.data.id);
+    },
+    close(socket) {
+      snakeConnections--;
+      snake.leave(socket.data.id);
+      if (!snake.players.size && snakeTimer) { clearInterval(snakeTimer); snakeTimer = null; }
+      else server.publish('snake', JSON.stringify(snake.snapshot()));
+    },
   },
 });

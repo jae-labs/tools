@@ -1,3 +1,4 @@
+import { mountSnakeTool } from './tools/snake.ts';
 import './styles/main.css';
 import L from 'leaflet';
 import {
@@ -277,7 +278,8 @@ type ToolId =
   | 'hash'
   | 'color'
   | 'image'
-  | 'api';
+  | 'api'
+  | 'snake';
 
 const TOOL_HASH_ALIASES: Record<string, { tool: ToolId; tab?: string }> = {
   geo: { tool: 'myip', tab: 'geo' },
@@ -323,6 +325,12 @@ interface ToolMeta {
 }
 
 const TOOLS: ToolMeta[] = [
+  {
+    id: 'snake', category: 'dev', name: 'Multiplayer Snake', shortName: 'Snake',
+    desc: 'Join a live arena, collect food and compete with other snakes.',
+    icon: Play, keywords: ['snake', 'game', 'multiplayer', 'arcade'], presets: [],
+    cliTemplate: () => '# Play Multiplayer Snake in your browser',
+  },
   {
     id: 'myip',
     category: 'network',
@@ -9375,6 +9383,9 @@ function selectTool(id: ToolId, updateHash = false, initialTab?: string): void {
       break;
     case 'image':
       activeToolCleanup = mountImageTool(controlsEl, outputEl);
+      break;
+    case 'snake':
+      activeToolCleanup = mountSnakeTool(controlsEl, outputEl);
       break;
     case 'api':
       activeToolCleanup = mountApiExplorerTool(controlsEl, outputEl);

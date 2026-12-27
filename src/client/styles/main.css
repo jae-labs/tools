@@ -455,3 +455,14 @@
   box-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
   color: #ffffff !important;
 }
+
+.snake-control {
+  border: 1px solid rgba(0, 255, 255, .4);
+  border-radius: .375rem;
+  background: #071118;
+  color: #00ffff;
+  padding: .5rem 1rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.snake-control:hover { background: #12313a; }
