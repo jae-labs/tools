@@ -23,6 +23,7 @@ import {
   FileText,
   Fingerprint,
   Gauge,
+  Gamepad2,
   Globe,
   Hash,
   KeyRound,
@@ -295,7 +296,7 @@ const TOOL_HASH_ALIASES: Record<string, { tool: ToolId; tab?: string }> = {
   docs: { tool: 'api' },
 };
 
-type ToolCategoryId = 'network' | 'dns-security' | 'calculators' | 'datetime' | 'dev';
+type ToolCategoryId = 'network' | 'dns-security' | 'calculators' | 'datetime' | 'dev' | 'games';
 
 interface ToolCategoryMeta {
   id: ToolCategoryId;
@@ -310,6 +311,7 @@ const TOOL_CATEGORIES: ToolCategoryMeta[] = [
   { id: 'calculators', label: 'Calculators', shortLabel: 'Calc', icon: Calculator },
   { id: 'datetime', label: 'Date & Time', shortLabel: 'Time', icon: CalendarClock },
   { id: 'dev', label: 'Dev & Text', shortLabel: 'Dev', icon: CodeXml },
+  { id: 'games', label: 'Games', shortLabel: 'Games', icon: Gamepad2 },
 ];
 
 interface ToolMeta {
@@ -326,7 +328,7 @@ interface ToolMeta {
 
 const TOOLS: ToolMeta[] = [
   {
-    id: 'snake', category: 'dev', name: 'Multiplayer Snake', shortName: 'Snake',
+    id: 'snake', category: 'games', name: 'Multiplayer Snake', shortName: 'Snake',
     desc: 'Join a live arena, collect food and compete with other snakes.',
     icon: Play, keywords: ['snake', 'game', 'multiplayer', 'arcade'], presets: [],
     cliTemplate: () => '# Play Multiplayer Snake in your browser',

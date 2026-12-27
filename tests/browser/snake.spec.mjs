@@ -79,3 +79,18 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await expect(page.getByLabel('Arena region')).toBeEnabled();
   await expect(page.locator('#snake-overlay')).toBeVisible();
 });
+
+
+test('lists Multiplayer Snake in the Games category', async ({ context, page, baseURL }) => {
+  await context.route('**/*', route => {
+    const { origin, pathname } = new URL(route.request().url());
+    if (origin !== baseURL || pathname.startsWith('/api/')) return route.abort();
+    return route.continue();
+  });
+  await page.goto('/');
+  const games = page.locator('#tool-options > div').filter({ has: page.getByText('Games', { exact: true }) });
+  await expect(games.getByRole('option', { name: 'Multiplayer Snake' })).toBeVisible();
+  await games.getByRole('option', { name: 'Multiplayer Snake' }).click();
+  await expect(page).toHaveURL(/#snake$/);
+  await expect(page.getByRole('heading', { name: 'Multiplayer Snake' })).toBeVisible();
+});
