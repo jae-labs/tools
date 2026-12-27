@@ -9,8 +9,13 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await page.addInitScript(() => {
     const fillText = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
-      if (text === 'Alice') window.snakeNameFont = this.font;
+      if (text === 'Alice' || text === 'Bob') window.snakeNameDrawn = true;
       return fillText.call(this, text, ...args);
+    };
+    const roundRect = CanvasRenderingContext2D.prototype.roundRect;
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, width, ...args) {
+      if (this.fillStyle === '#00ffff' && width === 28) (window.snakeSegmentPositions ??= []).push(x);
+      return roundRect.call(this, x, y, width, ...args);
     };
     class MockSocket {
       static OPEN = 1;
@@ -21,8 +26,8 @@ test('joins the arena and displays other players', async ({ context, page, baseU
         if (window.snakeLastAction !== 'join') return;
         queueMicrotask(() => {
           this.onmessage?.({ data: JSON.stringify({ type: 'joined', id: 'alice' }) });
-          this.onmessage?.({ data: JSON.stringify({ type: 'state', size: 48, food: [], players: [
-            { id: 'alice', name: 'Alice', colour: '#00ffff', body: [{ x: 1, y: 1 }], alive: true, score: 2 },
+          this.onmessage?.({ data: JSON.stringify({ type: 'state', size: 48, food: [], obstacles: [{ x: 4, y: 1 }], players: [
+            { id: 'alice', name: 'Alice', colour: '#00ffff', body: [{ x: 0, y: 1 }, { x: 47, y: 1 }], alive: true, score: 2 },
             { id: 'bob', name: 'Bob', colour: '#f3eb2c', body: [{ x: 3, y: 1 }], alive: true, score: 1 },
           ] }) });
         });
@@ -49,7 +54,12 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await expect(page.locator('#snake-leaderboard')).toContainText('Bob');
   await expect(page.locator('#snake-overlay')).toBeHidden();
   await expect(page.locator('#snake-count')).toHaveText('2 players');
-  await expect.poll(() => page.evaluate(() => window.snakeNameFont)).toContain('36px');
+  expect(await page.evaluate(() => window.snakeNameDrawn)).toBeUndefined();
+  expect(await page.evaluate(() => window.snakeSegmentPositions)).toEqual(expect.arrayContaining([331, 361]));
+  const obstaclePixel = await page.locator('#snake-canvas').evaluate(canvas => {
+    return [...canvas.getContext('2d').getImageData(495, 373, 1, 1).data];
+  });
+  expect(obstaclePixel[0]).toBeGreaterThan(100);
   await page.evaluate(() => window.snakeSocket.onmessage({ data: JSON.stringify({ type: 'state', size: 48, food: [], players: [
     { id: 'alice', name: 'Alice', colour: '#00ffff', body: [{ x: 1, y: 1 }], alive: false, score: 2 },
   ] }) }));
