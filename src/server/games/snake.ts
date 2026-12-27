@@ -21,11 +21,25 @@ export class SnakeGame {
     }
     return null;
   }
+  private spawn(): Point[] | null {
+    const occupied = new Set([...this.players.values()].filter(p => p.alive).flatMap(p => p.body.map(key)).concat(this.food.map(key)));
+    const total = SNAKE_SIZE * SNAKE_SIZE;
+    const start = Math.floor(this.random() * total);
+    for (let i = 0; i < total; i++) {
+      const n = (start + i) % total;
+      const x = n % SNAKE_SIZE;
+      const y = Math.floor(n / SNAKE_SIZE);
+      if (x < 3 || x >= SNAKE_SIZE - 7) continue;
+      const body = Array.from({ length: 4 }, (_, segment) => ({ x: x - segment, y }));
+      if (body.every(point => !occupied.has(key(point))) && !occupied.has(key({ x: x + 1, y }))) return body;
+    }
+    return null;
+  }
   private refill() { while (this.food.length < FOOD_COUNT) { const p = this.free(); if (!p) break; this.food.push(p); } }
   join(id: string, name: string): boolean {
     if (this.players.has(id)) return false;
-    const point = this.free(); if (!point) return false;
-    this.players.set(id, { id, name, colour: COLOURS[this.players.size % COLOURS.length], body: [point], direction: 'right', next: 'right', score: 0, alive: true });
+    const body = this.spawn(); if (!body) return false;
+    this.players.set(id, { id, name, colour: COLOURS[this.players.size % COLOURS.length], body, direction: 'right', next: 'right', score: 0, alive: true });
     return true;
   }
   leave(id: string) { this.players.delete(id); }
@@ -35,7 +49,7 @@ export class SnakeGame {
     const d = direction as Direction; const current = vectors[p.direction]; const next = vectors[d];
     if (current.x + next.x !== 0 || current.y + next.y !== 0) p.next = d;
   }
-  respawn(id: string) { const p = this.players.get(id); if (!p || p.alive) return; const at = this.free(); if (!at) return; p.body = [at]; p.direction = 'right'; p.next = 'right'; p.score = 0; p.alive = true; }
+  respawn(id: string) { const p = this.players.get(id); if (!p || p.alive) return; const body = this.spawn(); if (!body) return; p.body = body; p.direction = 'right'; p.next = 'right'; p.score = 0; p.alive = true; }
   tick() {
     const live = [...this.players.values()].filter(p => p.alive);
     const moves = new Map<string, Point>();

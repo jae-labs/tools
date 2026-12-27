@@ -10,6 +10,16 @@ describe('multiplayer snake', () => {
     game.leave('one');
     expect(game.snapshot().players.map(p => p.name)).toEqual(['Bob']);
   });
+  it('spawns visible snakes without overlapping food or other players', () => {
+    const game = new SnakeGame(() => 0.5);
+    expect(game.join('one', 'Alice')).toBe(true);
+    expect(game.join('two', 'Bob')).toBe(true);
+    const players = [...game.players.values()];
+    const positions = players.flatMap(player => player.body.map(point => `${point.x},${point.y}`));
+    expect(players.every(player => player.body.length === 4)).toBe(true);
+    expect(new Set(positions).size).toBe(8);
+    expect(game.food.every(point => !positions.includes(`${point.x},${point.y}`))).toBe(true);
+  });
   it('grows when eating and dies on a wall', () => {
     const game = new SnakeGame(() => 0.5);
     game.join('one', 'Alice');
