@@ -461,7 +461,9 @@
   border-radius: .375rem;
   background: #071118;
   color: #00ffff;
-  padding: .5rem 1rem;
+  width: 3rem;
+  height: 3rem;
+  font-size: 1.25rem;
   cursor: pointer;
   touch-action: manipulation;
 }
