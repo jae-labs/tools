@@ -4,7 +4,6 @@ type Point = { x: number; y: number };
 type Player = { id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean };
 type GameState = { type: 'state'; size: number; food: Point[]; obstacles?: Point[]; players: Player[] };
 
-const VIEW_CELLS = 24;
 
 export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () => void {
   controls.innerHTML = `
@@ -33,7 +32,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       </div>
       <div class="grid lg:grid-cols-[minmax(0,1fr)_230px]">
         <div class="min-w-0 p-3 sm:p-5 lg:border-r lg:border-white/10">
-          <div class="relative overflow-hidden rounded-lg border border-[#00ffff]/25 bg-[#050b12]">
+          <div class="snake-arena relative mx-auto overflow-hidden rounded-lg border border-[#00ffff]/25 bg-[#050b12]">
             <canvas id="snake-canvas" width="720" height="720" aria-label="Snake arena" class="block aspect-square w-full"></canvas>
             <div id="snake-overlay" class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#030508]/80 p-6 text-center">
               <span id="snake-overlay-title" class="font-fira text-lg font-bold uppercase tracking-[0.12em] text-white">Ready to play?</span>
@@ -52,7 +51,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         <aside class="border-t border-white/10 bg-black/40 p-4 sm:p-5 lg:border-t-0">
           <div class="flex items-center justify-between gap-3"><h3 class="font-fira text-xs font-bold uppercase tracking-[0.14em] text-[#f3eb2c]">Leaderboard</h3><span id="snake-count" class="font-fira text-[10px] text-[#858585]">0 players</span></div>
           <ol id="snake-leaderboard" class="mt-3 space-y-2 font-fira text-xs text-gray-300"></ol>
-          <p class="mt-5 text-xs leading-relaxed text-[#aaa]">Collect food to grow. Edges wrap around; avoid obstacles and other snakes. Your colour is shown on the leaderboard.</p>
+          <p class="mt-5 text-xs leading-relaxed text-[#aaa]">The whole arena is visible. Collect food to grow; edges wrap around. Avoid obstacles and other snakes.</p>
         </aside>
       </div>
       <p class="border-t border-white/10 px-4 py-3 text-xs leading-relaxed text-[#858585]">Choose the same region as your friends. Arenas are separate per server instance and reset on restart.</p>
@@ -101,14 +100,10 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       if (!me.alive) { overlayTitle.textContent = 'Game over'; overlayHint.textContent = `Score: ${me.score} · Ready for another round?`; }
     }
     if (!ctx) return;
-    const view = Math.min(VIEW_CELLS, state.size);
+    const view = state.size;
     const cell = canvas.width / view;
-    const head = me?.body[0] ?? { x: state.size / 2, y: state.size / 2 };
-    const x0 = head.x - Math.floor(view / 2);
-    const y0 = head.y - Math.floor(view / 2);
-    const offset = (coordinate: number, origin: number) => ((coordinate - origin) % state.size + state.size) % state.size;
-    const toX = (x: number) => offset(x, x0) * cell;
-    const toY = (y: number) => offset(y, y0) * cell;
+    const toX = (x: number) => x * cell;
+    const toY = (y: number) => y * cell;
     ctx.fillStyle = '#050b12'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = '#10242c'; ctx.lineWidth = 1;
     for (let i = 0; i <= view; i++) { ctx.beginPath(); ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, canvas.height); ctx.moveTo(0, i * cell); ctx.lineTo(canvas.width, i * cell); ctx.stroke(); }
@@ -123,7 +118,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       const x = toX(f.x) + cell / 2, y = toY(f.y) + cell / 2;
       if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) continue;
       ctx.shadowColor = '#f3eb2c'; ctx.shadowBlur = 18; ctx.fillStyle = '#f3eb2c';
-      ctx.beginPath(); ctx.arc(x, y, cell * .25, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, cell * .32, 0, Math.PI * 2); ctx.fill();
       ctx.shadowBlur = 0; ctx.fillStyle = '#fff9b0'; ctx.beginPath(); ctx.arc(x - cell * .06, y - cell * .06, cell * .09, 0, Math.PI * 2); ctx.fill();
     }
     for (const p of state.players.filter(player => player.alive)) {

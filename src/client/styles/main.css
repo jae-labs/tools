@@ -468,3 +468,8 @@
   touch-action: manipulation;
 }
 .snake-control:hover { background: #12313a; }
+
+.snake-arena {
+  width: min(100%, 70vh, 720px);
+  width: min(100%, 70dvh, 720px);
+}
