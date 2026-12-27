@@ -14,7 +14,7 @@ test('joins the arena and displays other players', async ({ context, page, baseU
     };
     const roundRect = CanvasRenderingContext2D.prototype.roundRect;
     CanvasRenderingContext2D.prototype.roundRect = function (x, y, width, ...args) {
-      if (this.fillStyle === '#00ffff' && width === 28) (window.snakeSegmentPositions ??= []).push(x);
+      if (this.fillStyle === '#00ffff' && width === 13) (window.snakeSegmentPositions ??= []).push(x);
       return roundRect.call(this, x, y, width, ...args);
     };
     class MockSocket {
@@ -55,11 +55,18 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await expect(page.locator('#snake-overlay')).toBeHidden();
   await expect(page.locator('#snake-count')).toHaveText('2 players');
   expect(await page.evaluate(() => window.snakeNameDrawn)).toBeUndefined();
-  expect(await page.evaluate(() => window.snakeSegmentPositions)).toEqual(expect.arrayContaining([331, 361]));
+  expect(await page.evaluate(() => window.snakeSegmentPositions)).toEqual(expect.arrayContaining([1, 706]));
   const obstaclePixel = await page.locator('#snake-canvas').evaluate(canvas => {
-    return [...canvas.getContext('2d').getImageData(495, 373, 1, 1).data];
+    return [...canvas.getContext('2d').getImageData(67, 22, 1, 1).data];
   });
   expect(obstaclePixel[0]).toBeGreaterThan(100);
+  const mobileCanvas = await page.locator('#snake-canvas').boundingBox();
+  expect(Math.abs(mobileCanvas.width - mobileCanvas.height)).toBeLessThan(2);
+  expect(mobileCanvas.height).toBeLessThanOrEqual(844 * 0.7 + 2);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const desktopCanvas = await page.locator('#snake-canvas').boundingBox();
+  expect(Math.abs(desktopCanvas.width - desktopCanvas.height)).toBeLessThan(2);
+  expect(desktopCanvas.height).toBeLessThanOrEqual(720 * 0.7 + 2);
   await page.evaluate(() => window.snakeSocket.onmessage({ data: JSON.stringify({ type: 'state', size: 48, food: [], players: [
     { id: 'alice', name: 'Alice', colour: '#00ffff', body: [{ x: 1, y: 1 }], alive: false, score: 2 },
   ] }) }));
