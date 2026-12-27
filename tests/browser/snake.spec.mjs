@@ -27,6 +27,11 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   });
   await page.goto('/#snake');
   await expect(page.getByLabel('Arena region')).toHaveValue(baseURL);
+  const regionKeyWasBlocked = await page.getByLabel('Arena region').evaluate(element => {
+    element.focus();
+    return !element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  });
+  expect(regionKeyWasBlocked).toBe(false);
   await page.getByLabel('Nickname').fill('Alice');
   await page.getByRole('button', { name: 'JOIN ARENA' }).click();
   await expect(page.getByRole('status')).toContainText('Connected');
