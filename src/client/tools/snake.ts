@@ -2,7 +2,7 @@ import { detectRegionFromHost, resolveRegionNodes } from '../../shared/regions.t
 
 type Point = { x: number; y: number };
 type Player = { id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean };
-type GameState = { type: 'state'; size: number; food: Point[]; players: Player[] };
+type GameState = { type: 'state'; size: number; food: Point[]; obstacles?: Point[]; players: Player[] };
 
 const VIEW_CELLS = 24;
 
@@ -52,7 +52,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         <aside class="border-t border-white/10 bg-black/40 p-4 sm:p-5 lg:border-t-0">
           <div class="flex items-center justify-between gap-3"><h3 class="font-fira text-xs font-bold uppercase tracking-[0.14em] text-[#f3eb2c]">Leaderboard</h3><span id="snake-count" class="font-fira text-[10px] text-[#858585]">0 players</span></div>
           <ol id="snake-leaderboard" class="mt-3 space-y-2 font-fira text-xs text-gray-300"></ol>
-          <p class="mt-5 text-xs leading-relaxed text-[#aaa]">The view follows your snake. Collect glowing food to grow and avoid walls and other snakes.</p>
+          <p class="mt-5 text-xs leading-relaxed text-[#aaa]">Collect food to grow. Edges wrap around; avoid obstacles and other snakes. Your colour is shown on the leaderboard.</p>
         </aside>
       </div>
       <p class="border-t border-white/10 px-4 py-3 text-xs leading-relaxed text-[#858585]">Choose the same region as your friends. Arenas are separate per server instance and reset on restart.</p>
@@ -104,13 +104,21 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     const view = Math.min(VIEW_CELLS, state.size);
     const cell = canvas.width / view;
     const head = me?.body[0] ?? { x: state.size / 2, y: state.size / 2 };
-    const x0 = Math.max(0, Math.min(state.size - view, head.x - Math.floor(view / 2)));
-    const y0 = Math.max(0, Math.min(state.size - view, head.y - Math.floor(view / 2)));
-    const toX = (x: number) => (x - x0) * cell;
-    const toY = (y: number) => (y - y0) * cell;
+    const x0 = head.x - Math.floor(view / 2);
+    const y0 = head.y - Math.floor(view / 2);
+    const offset = (coordinate: number, origin: number) => ((coordinate - origin) % state.size + state.size) % state.size;
+    const toX = (x: number) => offset(x, x0) * cell;
+    const toY = (y: number) => offset(y, y0) * cell;
     ctx.fillStyle = '#050b12'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = '#10242c'; ctx.lineWidth = 1;
     for (let i = 0; i <= view; i++) { ctx.beginPath(); ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, canvas.height); ctx.moveTo(0, i * cell); ctx.lineTo(canvas.width, i * cell); ctx.stroke(); }
+    for (const obstacle of state.obstacles ?? []) {
+      const x = toX(obstacle.x), y = toY(obstacle.y);
+      if (x >= canvas.width || y >= canvas.height) continue;
+      ctx.fillStyle = '#354454'; ctx.strokeStyle = '#ff6675'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(x + 2, y + 2, cell - 4, cell - 4, 5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ff6675'; ctx.fillRect(x + cell * .25, y + cell * .44, cell * .5, cell * .12);
+    }
     for (const f of state.food) {
       const x = toX(f.x) + cell / 2, y = toY(f.y) + cell / 2;
       if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) continue;
@@ -129,19 +137,15 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       ctx.globalAlpha = 1; ctx.shadowBlur = 0;
       const first = p.body[0]; const next = p.body[1]; const hx = toX(first.x), hy = toY(first.y);
       if (hx < -cell || hy < -cell || hx > canvas.width || hy > canvas.height) continue;
-      const dx = next ? first.x - next.x : 1, dy = next ? first.y - next.y : 0;
+      const wrapDelta = (delta: number) => delta > 1 ? -1 : delta < -1 ? 1 : delta;
+      const dx = next ? wrapDelta(first.x - next.x) : 1, dy = next ? wrapDelta(first.y - next.y) : 0;
       ctx.fillStyle = '#071118';
       for (const side of [-1, 1]) {
         const eyeX = hx + cell * (.5 + dx * .16 - dy * side * .19);
         const eyeY = hy + cell * (.5 + dy * .16 + dx * side * .19);
         ctx.beginPath(); ctx.arc(eyeX, eyeY, cell * .08, 0, Math.PI * 2); ctx.fill();
       }
-      ctx.font = 'bold 36px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const labelWidth = Math.min(canvas.width - 8, ctx.measureText(p.name).width + 20);
-      const labelX = Math.max(labelWidth / 2 + 4, Math.min(canvas.width - labelWidth / 2 - 4, hx + cell / 2));
-      const labelY = hy < 48 ? hy + cell + 27 : hy - 26;
-      ctx.fillStyle = 'rgba(0, 0, 0, .86)'; ctx.beginPath(); ctx.roundRect(labelX - labelWidth / 2, labelY - 23, labelWidth, 46, 8); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillText(p.name, labelX, labelY, labelWidth - 12);
+
     }
   }
   function connect() {
