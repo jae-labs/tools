@@ -1,4 +1,5 @@
-import { parseLook, type Look, POWERS, radius, orbColour, type Pickup, type Timers, DROP_VALUE, TICK_MS, SIZE, RADIUS, START_LENGTH, MIN_LENGTH, delta, wrap, type GameState, type Point, type Position } from '../../shared/snake.ts';
+import { styleId, suits } from '../../shared/snake-styles.ts';
+import { POWERS, radius, orbColour, type Pickup, type Timers, DROP_VALUE, TICK_MS, SIZE, RADIUS, START_LENGTH, MIN_LENGTH, delta, wrap, type GameState, type Point, type Position } from '../../shared/snake.ts';
 
 const STEP = 8;
 const FOOD_COUNT = 460;
@@ -6,9 +7,9 @@ const MAGNET_RADIUS = 88;
 const MAX_DROPS = 460;
 const DROP_TICKS = 30_000 / TICK_MS;
 type Drop = Point & { id: number; colour: string; remaining: number };
-const COLOURS = ['#fff35b', '#00ffff', '#ff4fa3', '#a78bfa', '#4ade80', '#fb923c', '#60a5fa', '#f472b6', '#c084fc', '#f87171', '#2dd4bf', '#fb7185', '#a3e635'];
+
 type Player = {
-  powers: Timers; look: Look; steps: number; bot: boolean; cooldown: number; id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
+  powers: Timers; look: number; steps: number; bot: boolean; cooldown: number; id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
   angle: number; target: number; boosting: boolean; boostTicks: number; length: number;
 };
 const near = (a: Point, b: Point, radius: number) =>
@@ -64,14 +65,10 @@ export class SnakeGame {
     if (this.players.has(id)) return false;
     const spawn = this.spawn();
     if (!spawn) return false;
-    const used = new Set([...this.players.values()].map(player => player.colour));
-    const colour = COLOURS.find(candidate => !used.has(candidate)) ?? COLOURS[this.players.size % COLOURS.length];
-    const index = this.players.size;
-    const look = parseLook(bot ? {
-      shape: index % 2 ? 'worm' : 'snake',
-      build: ['regular', 'slim', 'fat'][index % 3],
-      gear: index % 3 ? 'none' : 'hat',
-    } : appearance);
+    const used = new Set([...this.players.values()].map(player => player.look));
+    const free = suits.findIndex((_, i) => !used.has(i));
+    const look = appearance === undefined ? (free < 0 ? this.players.size % suits.length : free) : styleId(appearance);
+    const { colour } = suits[look];
     this.players.set(id, { look, id, name, colour, bot, cooldown: 0, ...spawn });
     return true;
   }
