@@ -471,12 +471,28 @@ body:has(#snake-game[open]) { overflow: hidden; }
 #snake-leave { pointer-events: auto; margin-bottom: 6px; }
 #snake-connection { color: #a4bbcb; font-size: 10px; }
 .snake-ranking {
-  right: max(14px, env(safe-area-inset-right)); width: min(41%, 200px); padding: 7px 9px; font-size: 11px;
-  background: linear-gradient(125deg, #090621e0, #190930ba);
-  border-left: 2px solid #00f6ff; border-top: 1px solid #00f6ff66;
-  box-shadow: inset 0 -2px #ff249c99; clip-path: polygon(0 0, 92% 0, 100% 12px, 100% 100%, 0 100%);
+  right: max(10px, env(safe-area-inset-right)); width: min(45%, 218px); padding: 9px 10px;
+  font-size: clamp(10px, 2.85vw, 12px); font-variant-numeric: tabular-nums;
+  background: linear-gradient(130deg, #041425a1, #140e3166);
+  border: 1px solid #73edff55; border-radius: 4px 14px;
+  box-shadow: inset 0 2px #71ecff77, inset 0 -1px #bc83ff66;
 }
-.snake-ranking li { display: flex; justify-content: space-between; gap: 6px; }
+.snake-ranking strong { color: #8dfaff; font-size: .95em; letter-spacing: .15em; }
+#snake-count { font-size: .91em; color: #c9d8ed; }
+.snake-ranking li {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 5px; align-items: center;
+  padding: 1px 3px; border-top: 1px solid #a2dcff20;
+}
+.snake-ranking small { color: #bbcee7; font-weight: normal; }
+.snake-ranking li:first-child small { color: #ffea54; }
+.snake-ranking li.self { background: #00faff20; box-shadow: -2px 0 cyan; }
+#snake-stats, #snake-effects { background: #080f265c; padding: 0 5px; }
+#snake-effects > :empty { display: none; }
+.snake-viewport { position: absolute; inset: 0; container-type: size; }
+@container (height < 500px) {
+  .snake-ranking li:nth-child(n+3):not(.self), #snake-count { display: none; }
+  #snake-boost { bottom: 14px; width: 64px; height: 64px; }
+}
 #snake-boost, #snake-stick {
   position: absolute; border-radius: 50%; display: grid; place-items: center;
   background: #00ffff12; border: 1px solid #00ffff80; color: cyan; touch-action: none;
@@ -495,22 +511,30 @@ body:has(#snake-game[open]) { overflow: hidden; }
   justify-content: center; gap: 16px; background: #030512c9;
 }
 #snake-stick[hidden], #snake-end[hidden] { display: none; }
-@media (max-height: 480px) {
-  .snake-ranking li:nth-child(n+3) { display: none; }
-  #snake-boost { bottom: 14px; width: 64px; height: 64px; }
-}
 
-#snake-stats { white-space: pre-line; }
+#snake-stats { white-space: pre-line; font-size: clamp(10px, 3vw, 12px); }
 .snake-look {
-  display: grid; grid-template-columns: 160px repeat(3, minmax(0, 1fr)); gap: 12px;
-  align-items: end; padding: 14px; background: #080a16; border: 1px solid #00ffff33; border-radius: 12px;
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center;
+  min-width: 0; padding: 10px; border-radius: 14px; border: 1px solid #63dfff44;
+  background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--suit) 16%, transparent), transparent 68%),
+    radial-gradient(#8edaff22 1px, transparent 1px) 0 0 / 12px 12px, #080c20;
 }
-.snake-look canvas { width: 160px; border-radius: 8px; }
-.snake-look label { font: bold 11px monospace; color: #a4bbcb; text-transform: uppercase; letter-spacing: 1px; min-width: 0; }
-.snake-look select { margin-top: 6px; width: 100%; font-size: 14px; }
-@media (max-width: 800px) {
-  .snake-look { grid-template-columns: 1fr; }
-  .snake-look canvas { justify-self: center; }
-  .snake-look label { display: grid; grid-template-columns: 36% 64%; align-items: center; }
-  .snake-look select { margin: 0; font-size: 16px; }
+.snake-look canvas { width: min(100%, 430px); justify-self: center; touch-action: pan-y; }
+.snake-look button {
+  color: var(--suit); background: #071024e6; border: 1px solid currentColor; border-radius: 50%;
+  font: 32px/1 monospace; height: 44px; cursor: pointer; touch-action: manipulation;
+}
+.snake-look button:hover, .snake-look button:focus-visible { box-shadow: 0 0 15px var(--suit); }
+.snake-look output {
+  grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 12px;
+  color: var(--suit); text-transform: uppercase; font: bold clamp(13px, 3.5vw, 16px) monospace;
+  letter-spacing: .07em; text-align: center; padding: 6px 0;
+}
+.snake-look output span { font-size: 11px; color: #c4d6eb; white-space: nowrap; }
+@media (max-width: 480px) {
+  .snake-look { padding: 8px 4px; }
+  .snake-look canvas { width: 118%; max-width: none; pointer-events: auto; }
+  .snake-look button { z-index: 1; }
+  .snake-hud { left: 8px; }
+  #snake-leave { font-size: 10px; padding: 0 10px; }
 }

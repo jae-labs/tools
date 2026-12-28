@@ -1,6 +1,7 @@
+import { suits } from '../../shared/snake-styles.ts';
 import { detectRegionFromHost, resolveRegionNodes } from '../../shared/regions.ts';
 
-import { parseLook, restoreTrail, type Snake, POWERS, TICK_MS, type GameState } from '../../shared/snake.ts';
+import { restoreTrail, type Snake, POWERS, TICK_MS, type GameState } from '../../shared/snake.ts';
 import { effects, createRenderer } from './snake-render.ts';
 
 export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () => void {
@@ -15,11 +16,11 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         <select id="snake-region" class="cyber-select w-full text-base sm:text-sm"></select>
       </div>
       <fieldset class="snake-look sm:col-span-2">
-        <legend class="sr-only">Snake appearance</legend>
-        <canvas id="snake-preview" width="320" height="124" aria-label="Style preview"></canvas>
-        ${[['shape', 'Body', 'Snake', 'Worm'], ['build', 'Build', 'Regular', 'Slim', 'Fat'], ['gear', 'Headwear', 'Helmet', 'Hat', 'None']].map(([key, title, ...options]) =>
-          `<label>${title}<select class="cyber-select" name="${key}">${options.map(o => `<option value="${o.toLowerCase()}">${o}</option>`).join('')}</select></label>`
-        ).join('')}
+        <legend class="sr-only">Snake style</legend>
+        <button type="button" aria-label="Previous style">‹</button>
+        <canvas id="snake-preview" width="720" height="240" aria-label="Style preview"></canvas>
+        <button type="button" aria-label="Next style">›</button>
+        <output aria-live="polite"><strong></strong><span></span></output>
       </fieldset>
       <div class="flex flex-wrap gap-3 sm:col-span-2">
         <button type="submit" class="group hero-cta-sm hero-cta-primary relative inline-flex h-11 items-center justify-center overflow-hidden px-6 text-xs font-black uppercase leading-none text-black transition-all duration-200 hover:scale-[1.03] disabled:pointer-events-none disabled:opacity-40 cursor-pointer">
@@ -42,6 +43,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       <p id="snake-status" role="status" class="mt-2 text-yellow-300"></p>
     </div>
     <dialog id="snake-game" aria-label="Multiplayer Snake">
+      <div class="snake-viewport">
       <canvas id="snake-canvas" tabindex="0" aria-label="Snake arena"></canvas>
       <div class="snake-hud">
         <button id="snake-leave" class="hero-cta-sm hero-cta-danger h-11 cursor-pointer px-4 font-bold text-white">LEAVE ARENA</button>
@@ -61,12 +63,35 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         <p id="snake-result"></p>
         <button id="snake-respawn" class="hero-cta-sm hero-cta-primary h-11 cursor-pointer px-6 font-black text-black">PLAY AGAIN</button>
       </div>
+      </div>
     </dialog>`;
   const form = controls.querySelector<HTMLFormElement>('#snake-join')!;
-  const appearance = () => parseLook(Object.fromEntries(new FormData(form)));
-  const preview = createRenderer(controls.querySelector<HTMLCanvasElement>('#snake-preview')!);
-  preview.preview(appearance());
-  form.addEventListener('change', () => preview.preview(appearance()));
+  const picker = form.querySelector('fieldset')!;
+  const sample = picker.querySelector('canvas')!;
+  const preview = createRenderer(sample);
+  const [prev, next] = picker.querySelectorAll('button');
+  let selected = 0;
+  function choose(step: number) {
+    selected = (selected + step + suits.length) % suits.length;
+    const style = suits[selected];
+    picker.style.setProperty('--suit', style.colour);
+    picker.querySelector('strong')!.textContent = style.name;
+    picker.querySelector('span')!.textContent = String(selected + 1).padStart(2, '0') + ' / ' + suits.length;
+    preview.preview(selected, performance.now());
+  }
+  choose(0);
+  prev.onclick = () => choose(-1);
+  next.onclick = () => choose(1);
+  picker.onkeydown = event => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    choose(event.key === 'ArrowLeft' ? -1 : 1);
+  };
+  let startX = 0;
+  sample.onpointerdown = e => { startX = e.clientX; sample.setPointerCapture(e.pointerId); };
+  sample.onpointerup = e => {
+    if (Math.abs(e.clientX - startX) > 28) choose(e.clientX < startX ? 1 : -1);
+  };
   const name = controls.querySelector<HTMLInputElement>('#snake-name')!;
   const region = controls.querySelector<HTMLSelectElement>('#snake-region')!;
   const leave = output.querySelector<HTMLButtonElement>('#snake-leave')!;
@@ -86,6 +111,17 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   const canvas = output.querySelector<HTMLCanvasElement>('#snake-canvas')!;
   const render = createRenderer(canvas);
   const game = output.querySelector<HTMLDialogElement>('#snake-game')!;
+  // Pages embeds the entire document beneath a fixed 64px navigation bar.
+  const viewport = game.querySelector<HTMLElement>('.snake-viewport')!;
+  const observer = window.parent === window ? null : new IntersectionObserver(([entry]) => {
+    const { top, height } = entry.intersectionRect;
+    if (!height) return;
+    const inset = top > 0 ? 64 : 0;
+    viewport.style.top = top + inset + 'px';
+    viewport.style.height = Math.max(1, height - inset) + 'px';
+  }, { threshold: Array.from({ length: 101 }, (_, i) => i / 100) });
+  const animation = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 :
+    window.setInterval(() => { if (!game.open && !document.hidden) preview.preview(selected, performance.now()); }, 40);
   const board = output.querySelector<HTMLOListElement>('#snake-leaderboard')!;
   const count = output.querySelector<HTMLElement>('#snake-count')!;
   const timers = output.querySelector<HTMLElement>('#snake-effects')!;
@@ -141,7 +177,8 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     }
     render.update(state, playerId);
     const top = ranked.slice(0, 5);
-    const ranking = JSON.stringify(top.map(p => [p.id, p.score, p.alive]));
+    if (alive && !top.includes(me)) top.push(me);
+    const ranking = JSON.stringify(top.map(p => [p.id, p.score, ranked.indexOf(p), p === me]));
     count.textContent = `${humans} ${humans === 1 ? 'player' : 'players'} · ${bots} ${bots === 1 ? 'bot' : 'bots'}`;
     if (ranking === lastRanking) return;
     lastRanking = ranking;
@@ -152,7 +189,10 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       label.className = 'truncate';
       label.textContent = p.name + (p.bot ? ' [BOT]' : p.id === playerId ? ' (you)' : '');
       label.style.color = p.colour;
-      row.append(label, String(p.score));
+      const position = document.createElement('small');
+      position.textContent = String(ranked.indexOf(p) + 1).padStart(2, '0');
+      row.classList.toggle('self', p === me);
+      row.append(position, label, String(p.score));
       board.append(row);
     }
   }
@@ -168,8 +208,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     resetInput();
     trails.clear();
     render.stop();
+    observer?.disconnect();
     game.close();
-    name.disabled = region.disabled = form.querySelector('button')!.disabled = false;
+    name.disabled = region.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = false;
     board.replaceChildren();
     for (const { badge } of badges) badge.textContent = '';
     connection.textContent = stats.textContent = count.textContent = '';
@@ -181,7 +222,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     const current = new WebSocket(url);
     socket = current;
-    current.onopen = () => current.send(JSON.stringify({ type: 'join', name: nickname, look: appearance() }));
+    current.onopen = () => current.send(JSON.stringify({ type: 'join', name: nickname, look: selected }));
     current.onmessage = event => {
       if (socket !== current) return;
       let data;
@@ -212,8 +253,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     nickname = name.value.trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20);
     if (!nickname) { status.textContent = 'Enter a name using letters or numbers'; return; }
     status.textContent = '';
-    name.disabled = region.disabled = form.querySelector('button')!.disabled = true;
+    name.disabled = region.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = true;
     game.showModal();
+    observer?.observe(game);
     connection.textContent = 'Connecting…';
     connect();
     // Repeat the latest intent so a rate-limited packet cannot leave boost latched.
@@ -242,13 +284,13 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     origin = { x: event.clientX, y: event.clientY, id: event.pointerId };
     stick.hidden = false;
     stick.style.left = origin.x + 'px';
-    stick.style.top = origin.y + 'px';
+    stick.style.top = origin.y - canvas.getBoundingClientRect().top + 'px';
     knob.style.transform = '';
   };
   canvas.onpointermove = event => {
     if (event.pointerType !== 'mouse' && origin?.id !== event.pointerId) return;
     const x = event.clientX - (origin?.x ?? canvas.clientWidth / 2);
-    const y = event.clientY - (origin?.y ?? canvas.clientHeight / 2);
+    const y = event.clientY - (origin?.y ?? canvas.getBoundingClientRect().top + canvas.clientHeight / 2);
     const distance = Math.hypot(x, y);
     if (distance < 4) return;
     angle = Math.atan2(y, x);
@@ -262,5 +304,5 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   boost.onpointerdown = event => { boost.setPointerCapture(event.pointerId); boosting = true; };
   boost.onlostpointercapture = () => { boosting = false; };
   window.addEventListener('blur', resetInput);
-  return () => { exit(); window.removeEventListener('blur', resetInput); };
+  return () => { clearInterval(animation); exit(); window.removeEventListener('blur', resetInput); };
 }

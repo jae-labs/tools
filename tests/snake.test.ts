@@ -1,3 +1,4 @@
+import { styleId, suits } from '../src/shared/snake-styles.ts';
 import { describe, expect, it } from 'vitest';
 import { SnakeGame } from '../src/server/games/snake.ts';
 import { restoreTrail, radius, SIZE, START_LENGTH, MIN_LENGTH, delta } from '../src/shared/snake.ts';
@@ -244,10 +245,16 @@ describe('multiplayer snake', () => {
 
   it('validates appearance fields and retains the chosen style after replay', () => {
     const { game } = arena();
-    game.join('c', 'Carol', false, { shape: 'worm', build: 'fat', gear: 'invalid' });
+    game.join('c', 'Carol', false, 53);
     game.players.get('c')!.alive = false;
     game.respawn('c');
-    expect(game.snapshot().players[2].look).toEqual({ shape: 'worm', build: 'fat', gear: 'helmet' });
+    expect(game.snapshot().players[2]).toMatchObject({ look: 53, colour: suits[53].colour });
+    for (const invalid of [-1, suits.length, 3.2, '4', { build: 'fat' }]) expect(styleId(invalid)).toBe(0);
+    expect(new Set(suits.map(s => s.name)).size).toBeGreaterThanOrEqual(50);
+  });
+
+  it('caps thickness independently of length', () => {
+    expect([18,44,45,99,100,179,180,10000].map(length => radius({ length }))).toEqual([13,13,15,15,17,17,19,19]);
   });
 
   it('wraps on both axes and ignores its own body', () => {

@@ -1,4 +1,6 @@
-import { POWERS, type Look, type Snake, radius, orbColour, type Power, SIZE, RADIUS, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { face, segment } from './snake-art.ts';
+import { suits, styleId } from '../../shared/snake-styles.ts';
+import { POWERS, type Snake, radius, orbColour, type Power, SIZE, RADIUS, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
 
 export const effects = {
   vision: { name: 'Wide View', colour: '#b997ff', icon: 'M-14 0 Q0 -19 14 0 Q0 19 -14 0 Z M4 0 A4 4 0 1 1 -4 0 A4 4 0 1 1 4 0' },
@@ -81,34 +83,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     ctx.fill();
   }
 
-  function head(colour: string, look: Look, local: boolean) {
-    dot(0, 0, RADIUS, colour);
-    dot(0, 0, RADIUS - 2, '#0b0c23');
-    dot(0, 0, RADIUS - 2, colour + (look.shape === 'worm' ? 'aa' : '48'));
-    if (look.gear === 'helmet') {
-      ctx.fillStyle = colour;
-      ctx.fill(new Path2D('M-11 -7 Q-4 -14 6 -10 L2 0 L6 10 Q-4 14 -11 7 Z'));
-      ctx.fillStyle = '#090e20';
-      ctx.fill(new Path2D('M2 -10 Q18 0 2 10 L-3 0 Z'));
-      ctx.strokeStyle = local ? '#fff' : colour;
-      ctx.lineWidth = 3;
-      ctx.shadowColor = colour; ctx.shadowBlur = 6;
-      ctx.stroke(new Path2D('M5 -6 Q10 0 5 6'));
-      ctx.shadowBlur = 0;
-    } else {
-      for (const side of [-1, 1]) {
-        dot(4, side * 5, 3.8, '#fff');
-        dot(5.5, side * 5, 2.2, '#09091a');
-      }
-      if (look.gear === 'hat') {
-        ctx.fillStyle = '#121129'; ctx.strokeStyle = colour; ctx.lineWidth = 2;
-        const hat = new Path2D('M-3 -9 L-17 -11 L-17 11 L-3 9 Z M-3 -14 L-3 14');
-        ctx.fill(hat); ctx.stroke(hat);
-        ctx.fillStyle = colour; ctx.fillRect(-10, -9, 4, 18);
-      }
-    }
-  }
-
   const flashes: { kind: Power; id: string; start: number }[] = [];
   function background(now: number, cx: number, cy: number, w: number, h: number) {
     ctx.save();
@@ -120,6 +94,21 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       light.addColorStop(0, ['#00dfff20', '#fb12892a', '#7145ff33'][i]);
       light.addColorStop(1, '#00000000');
       dot(x, y, r, light);
+    }
+    // Slow constellation layer behind the faster circuit dust.
+    for (let i = 0; i < 32; i++) {
+      const x = delta(i * 761 - cx + now * .004), y = delta(i * 389 - cy);
+      if (Math.abs(x) > w + 110 || Math.abs(y) > h + 110) continue;
+      ctx.globalAlpha = .17 + .09 * Math.sin(i + now / 1200);
+      ctx.strokeStyle = '#80dfff'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let j = 0; j < 5; j++) ctx.lineTo(x + j * 26, y + Math.sin(i + j * 1.8) * 28);
+      ctx.stroke();
+      for (let j = 0; j < 5; j++) {
+        const u = x + j * 26, v = y + Math.sin(i + j * 1.8) * 28;
+        ctx.fillStyle = '#dcfcff';
+        ctx.fillRect(u - 3, v, 7, 1); ctx.fillRect(u, v - 3, 1, 7);
+      }
     }
     for (let i = 0; i < 380; i++) {
       const x = delta(i * 587 - cx + now * .012), y = delta(i * i * 73 - cy - now * .005);
@@ -175,61 +164,77 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       lastX = x; lastY = y;
     }
     ctx.lineCap = ctx.lineJoin = 'round';
-    const stroke = (width: number, ink: string) => {
+    const stroke = (width: number, ink: string | CanvasGradient) => {
       ctx.lineWidth = width; ctx.strokeStyle = ink; ctx.stroke(trail);
     };
     const size = radius(p);
-    const look = p.look ?? { shape: 'snake', build: 'regular', gear: local ? 'helmet' : 'none' };
-    const worm = look.shape === 'worm';
+    const suit = suits[styleId(p.look)];
+    const shield = !!p.powers?.shield;
     const phase = now / (p.boosting ? 68 : 230);
     const pulse = .5 + .5 * Math.sin(phase);
-    stroke(size * (p.boosting ? 4 : 3.1) + pulse * 6, colour + '14');
-    stroke(size * 2.5 + pulse * 5, colour + (p.boosting ? '66' : '30'));
-    if (p.powers?.shield) stroke(size * 2 + 6, '#60eaffaa');
-    stroke(size * (worm ? 1.55 : 2), colour);
-    stroke(size * (worm ? 1.55 : 2) - 4, '#080821');
+    const rim = p.powers?.giant ? '#ffe54c' : shield ? '#93faff' : colour;
+    stroke(size * (p.boosting ? 4 : 3.1) + pulse * 6, rim + '18');
+    stroke(size * 2.5 + pulse * 5, rim + (p.boosting ? '66' : '30'));
+    const width = size * (suit.pattern === 'pearl' ? 1.55 : 2);
+    stroke(width + 2, '#0c0924');
+    stroke(width, rim);
+    if (shield) {
+      // Repeat a moving, high-contrast sky and horizon reflection down the spine.
+      const bands = Math.ceil(Math.hypot(halfW, halfH) / 42);
+      const offset = now % 1200 / 1200 * 2 * (halfW ** 2 + halfH ** 2) / (bands * halfW);
+      const chrome = ctx.createLinearGradient(-halfW - offset, -halfH, halfW - offset, halfH);
+      for (let i = 0; i < bands; i++) {
+        ['#436488','#b3defc','#ffffff','#263b67','#eefaff','#7995c2'].forEach((c,j) =>
+          chrome.addColorStop((i + j / 6) / bands, c));
+      }
+      stroke(width - 3, chrome);
+    } else {
+      stroke(width - 3, '#121030');
+      stroke(width - 5, colour + '88');
+    }
+    const step = Math.max(2, Math.round(size / (p.boosting ? 7 : 6)));
     for (let i = body.length - 1; i >= 1; i--) {
       const x = delta(body[i][0] - cx), y = delta(body[i][1] - cy);
       if (Math.abs(x) > halfW + 54 || Math.abs(y) > halfH + 54) continue;
       const wave = .5 + .5 * Math.sin(phase - i * .55);
-      if (worm) {
-        if (i % Math.max(1, Math.round(size / 9))) continue;
-        dot(x, y, size, colour);
-        dot(x, y, size * .9, '#100b26');
-        dot(x, y, size * .86, colour + 'aa');
-        dot(x - size * .32, y - size * .36, size * .22, '#ffffffaa');
-        continue;
+      dot(x, y, size * (.42 + .24 * wave), shield ? '#ffffff33' : colour + '55');
+      if (i % step) continue;
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.rotate(Math.atan2(delta(body[i-1][1] - body[i][1]), delta(body[i-1][0] - body[i][0])));
+      ctx.scale(size / RADIUS, size / RADIUS);
+      segment(ctx, suit, wave, shield);
+      if (p.length >= 100 || p.powers?.giant) {
+        for (const sign of [-1,1]) dot(0, sign * 10, 2, p.powers?.giant ? '#ffe54c' : '#ffffffdd');
       }
-      if (p.length >= 50 && i % 3 === 0) {
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(Math.atan2(delta(body[i-1][1] - body[i][1]), delta(body[i-1][0] - body[i][0])));
-        ctx.strokeStyle = colour; ctx.lineWidth = 2;
-        for (const side of [-1, 1]) {
-          ctx.beginPath(); ctx.moveTo(-4, side * size * .87); ctx.lineTo(3, side * size * .54);
-          if (p.length >= 120) ctx.lineTo(-5, side * size * .28);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-      const r = size * (.33 + .14 * wave);
-      dot(x, y, size * .72, colour + '30');
-      dot(x, y, r, colour);
-      dot(x - 1, y - 1, r * (p.boosting ? .76 : .44), '#ffffffcc');
+      ctx.restore();
     }
     ctx.save();
     ctx.translate(delta(body[0][0] - cx), delta(body[0][1] - cy));
-    ctx.rotate(p.angle);
     if (p.powers?.magnet) {
-      ctx.strokeStyle = '#ff59a780'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(0, 0, 42 + (now % 900) / 14, 0, tau); ctx.stroke();
+      for (let i = 0; i < 3; i++) {
+        const t = (now / 1200 + i / 3) % 1;
+        ctx.strokeStyle = '#ff59a7'; ctx.lineWidth = 2; ctx.globalAlpha = Math.sin(t * Math.PI) * .75;
+        ctx.beginPath(); ctx.arc(0, 0, size + 96 * (1 - t), t * tau, t * tau + 4.5); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (p.powers?.vision) {
+      ctx.save(); ctx.rotate(p.angle);
+      const scan = ctx.createRadialGradient(0,0,10,0,0,125);
+      scan.addColorStop(0,'#bf84ff88'); scan.addColorStop(1,'#be77ff00');
+      ctx.fillStyle = scan;
+      ctx.beginPath(); ctx.moveTo(0,0); ctx.arc(0,0,125,-.65,.65); ctx.fill();
+      ctx.strokeStyle = '#debaff99'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0,0,60 + pulse * 30,-.55,.55); ctx.stroke(); ctx.restore();
     }
     ctx.scale(size / RADIUS, size / RADIUS);
-    if (p.powers?.shield) {
+    if (shield) {
       dot(0, 0, 26, '#41eaff33');
       ctx.strokeStyle = '#8affff'; ctx.lineWidth = 2; ctx.stroke();
     }
-    head(colour, look, local);
+    face(ctx, suit, p.angle, shield);
+    ctx.rotate(p.angle);
     if (local) {
       const tip = p.boosting ? 47 : 33;
       const beam = ctx.createLinearGradient(14, 0, tip, 0);
@@ -380,11 +385,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   }
 
   return {
-    preview(look: Look) {
-      ctx.setTransform(2, 0, 0, 2, 160, 62);
-      ctx.fillStyle = mesh; ctx.fillRect(-80, -31, 160, 62);
-      const body: Position[] = Array.from({ length: 15 }, (_, i) => [51 - i * 8, 10 * Math.sin(i / 2.4)]);
-      creature({ look, body, angle: -.45, colour: '#fff35b', length: 18, boosting: false }, true, 0, 0, 80, 31, 0);
+    preview(look: number, now: number) {
+      ctx.setTransform(3, 0, 0, 3, 360, 120);
+      ctx.clearRect(-120,-40,240,80);
+      const body: Position[] = Array.from({ length: 20 }, (_, i) =>
+        [76 - i * 8, 4 + 11 * Math.sin(i / 2.8 + now / 530) * Math.min(1, i / 5)]);
+      creature({ look, body, angle: 0, colour: suits[look].colour, length: 20, boosting: false }, false, 0, 0, 120, 40, now);
     },
     update(next: GameState, id: string) {
       playerId = id;
