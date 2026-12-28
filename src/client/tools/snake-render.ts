@@ -1,6 +1,7 @@
 import { face, segment } from './snake-art.ts';
 import { suits, styleId } from '../../shared/snake-styles.ts';
 import { POWERS, type Snake, radius, orbColour, type Power, SIZE, RADIUS, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 
 export const effects = {
   vision: { name: 'Wide View', colour: '#b997ff', icon: 'M-14 0 Q0 -19 14 0 Q0 19 -14 0 Z M4 0 A4 4 0 1 1 -4 0 A4 4 0 1 1 4 0' },
@@ -9,66 +10,21 @@ export const effects = {
   magnet: { name: 'Super Magnet', colour: '#ff59a7', icon: 'M-11 -11 V2 A11 11 0 0 0 11 2 V-11 H4 V2 A4 4 0 0 1 -4 2 V-11 Z M-11 -4 H-4 M4 -4 H11' },
 };
 const tau = Math.PI * 2;
-
-// A seamless tile in world coordinates keeps the mesh aligned at both wrap seams.
-function arenaTile(ctx: CanvasRenderingContext2D) {
-  const tile = document.createElement('canvas');
-  tile.width = 480;
-  tile.height = 288;
-  const g = tile.getContext('2d')!;
-  g.scale(2, 2);
-  g.fillStyle = '#07071a';
-  g.fillRect(0, 0, 240, 144);
-  for (let y = 0; y < 144; y += 4) {
-    for (let x = 0; x < 240; x += 4) {
-      g.fillStyle = (x + y) % 12 ? '#ab79ff16' : '#65faff29';
-      g.beginPath();
-      g.arc(x + 1 + y % 8 / 2, y + 2, .95, 0, tau);
-      g.fill();
-    }
-  }
-  g.lineCap = 'round';
-  g.lineWidth = 1.4;
-  g.setLineDash([22, 3, 5, 3, 2, 6]);
-  g.strokeStyle = '#9252ff59';
-  for (let col = -1; col <= 2; col++) {
-    for (let row = -1; row <= 1; row++) {
-      const x = col * 120, y = row * 144 + Math.abs(col % 2) * 72;
-      g.beginPath();
-      g.moveTo(x - 80, y); g.lineTo(x - 40, y - 72);
-      g.lineTo(x + 40, y - 72); g.lineTo(x + 80, y);
-      g.stroke();
-    }
-  }
-  // Etched traces and isolated lit contacts on the hex panels.
-  g.setLineDash([]);
-  for (const [x, y, colour] of [[120, 72, '#00eaff'], [0, 0, '#ff38c8'], [240, 144, '#ff38c8']] as const) {
-    g.save();
-    g.translate(x, y);
-    g.strokeStyle = colour + '42';
-    g.lineWidth = 1;
-    for (const side of [-1, 1]) {
-      g.rotate(Math.PI);
-      g.beginPath();
-      g.moveTo(-65, 0); g.lineTo(-34, -56); g.lineTo(-4, -56);
-      g.lineTo(4, -48); g.lineTo(22, -48); g.stroke();
-      g.fillStyle = colour + '88';
-      g.fillRect(20, -50, 4, 4);
-      if (side > 0) {
-        g.fillStyle = colour + '55';
-        for (let i = 0; i < 3; i++) g.fillRect(15 + i * 6, 60, 3, 5);
-      }
-    }
-    g.restore();
-  }
-  const pattern = ctx.createPattern(tile, 'repeat')!;
-  pattern.setTransform(new DOMMatrix().scale(.5));
-  return pattern;
-}
+const RADAR_RANGE = 960;
+const CLOSE_THREAT_RANGE = 380;
 
 export function createRenderer(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!;
-  const mesh = arenaTile(ctx);
+  const patternCache = new Map<BackgroundId, CanvasPattern>();
+  let bgId: BackgroundId = DEFAULT_BACKGROUND_ID;
+  const getPattern = (id: BackgroundId) => {
+    let pattern = patternCache.get(id);
+    if (!pattern) {
+      pattern = getBackground(id).buildTile(ctx);
+      patternCache.set(id, pattern);
+    }
+    return pattern;
+  };
   const bursts: { point: Position; colour: string; start: number; death: boolean }[] = [];
   let previous: GameState | undefined;
   let state: GameState | undefined;
@@ -84,41 +40,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   }
 
   const flashes: { kind: Power; id: string; start: number }[] = [];
-  function background(now: number, cx: number, cy: number, w: number, h: number) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 3; i++) {
-      const x = w * Math.sin(now / 9400 + i * 2), y = h * Math.cos(now / 7100 + i * 3);
-      const r = Math.max(w, h) * .95;
-      const light = ctx.createRadialGradient(x, y, 0, x, y, r);
-      light.addColorStop(0, ['#00dfff20', '#fb12892a', '#7145ff33'][i]);
-      light.addColorStop(1, '#00000000');
-      dot(x, y, r, light);
-    }
-    // Slow constellation layer behind the faster circuit dust.
-    for (let i = 0; i < 32; i++) {
-      const x = delta(i * 761 - cx + now * .004), y = delta(i * 389 - cy);
-      if (Math.abs(x) > w + 110 || Math.abs(y) > h + 110) continue;
-      ctx.globalAlpha = .17 + .09 * Math.sin(i + now / 1200);
-      ctx.strokeStyle = '#80dfff'; ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let j = 0; j < 5; j++) ctx.lineTo(x + j * 26, y + Math.sin(i + j * 1.8) * 28);
-      ctx.stroke();
-      for (let j = 0; j < 5; j++) {
-        const u = x + j * 26, v = y + Math.sin(i + j * 1.8) * 28;
-        ctx.fillStyle = '#dcfcff';
-        ctx.fillRect(u - 3, v, 7, 1); ctx.fillRect(u, v - 3, 1, 7);
-      }
-    }
-    for (let i = 0; i < 380; i++) {
-      const x = delta(i * 587 - cx + now * .012), y = delta(i * i * 73 - cy - now * .005);
-      if (Math.abs(x) > w || Math.abs(y) > h) continue;
-      ctx.globalAlpha = .3 + .22 * Math.sin(i + now / 450);
-      ctx.fillStyle = i % 2 ? '#ee84ff' : '#59faff';
-      ctx.fillRect(x, y, i % 11 ? 2 : 11, 1.6);
-    }
-    ctx.restore();
-  }
 
   function orb(x: number, y: number, r: number, colour: string) {
     const light = ctx.createRadialGradient(x, y, 0, x, y, r * 3);
@@ -280,19 +201,20 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     lastPaint = now;
     const scale = Math.min(Math.min(1.35, Math.max(.68, Math.min(w, h) / 840)) * zoom, 2600 / Math.max(w, h));
     const halfW = w / scale / 2, halfH = h / scale / 2;
+    const bg = getBackground(bgId);
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, w * dpr / 2, h * dpr / 2);
     ctx.save();
     ctx.translate(-cx, -cy);
-    ctx.fillStyle = mesh;
+    ctx.fillStyle = getPattern(bg.id);
     ctx.fillRect(cx - halfW, cy - halfH, halfW * 2, halfH * 2);
     ctx.restore();
     const fog = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.hypot(halfW, halfH));
-    fog.addColorStop(0, '#00dfff0c');
-    fog.addColorStop(.72, '#6211a329');
-    fog.addColorStop(1, '#010414ba');
+    fog.addColorStop(0, bg.fog[0]);
+    fog.addColorStop(.72, bg.fog[1]);
+    fog.addColorStop(1, bg.fog[2]);
     ctx.fillStyle = fog;
     ctx.fillRect(-halfW, -halfH, halfW * 2, halfH * 2);
-    background(now, cx, cy, halfW, halfH);
+    bg.ambient(ctx, now, cx, cy, halfW, halfH, dot);
     for (const [a, b] of state.food) {
       const x = delta(a - cx), y = delta(b - cy);
       if (Math.abs(x) > halfW + 20 || Math.abs(y) > halfH + 20) continue;
@@ -375,25 +297,157 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     }
     ctx.globalAlpha = 1;
 
-    const size = Math.min(130, w * .22, h * .22);
-    ctx.setTransform(dpr, 0, 0, dpr, 16 * dpr, (h - size - 24) * dpr);
-    ctx.fillStyle = '#02061488';
-    ctx.lineWidth = 1.4; ctx.strokeStyle = '#82cfffaa';
-    ctx.beginPath(); ctx.roundRect(0, 0, size, size, 14); ctx.fill(); ctx.stroke();
-    const ratio = (size - 12) / SIZE;
-    ctx.translate(6, 6);
+    const size = Math.max(106, Math.min(144, Math.min(w, h) * 0.28));
+    const r = size / 2;
+    const ratio = (r - 6) / RADAR_RANGE;
+    const pulse = 0.5 + 0.5 * Math.sin(now / 180);
+    let leader: Snake | undefined;
     for (const p of players) {
-      if (!p.alive) continue;
-      const [x, y] = p.body[0];
-      if (p === me) dot(x * ratio, y * ratio, 5, '#fff');
-      dot(x * ratio, y * ratio, p === me ? 3.5 : 2.5, p.colour);
+      if (p.alive && (!leader || p.score > leader.score)) leader = p;
     }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 16 * dpr, (h - size - 20) * dpr);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(r, r, r, 0, tau);
+    ctx.fillStyle = '#030816b8';
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#79d8ffbb';
+    ctx.stroke();
+
+    // Inner range rings and subtle crosshair centered on the player.
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#79d8ff2c';
+    ctx.beginPath();
+    ctx.arc(r, r, r * 0.38, 0, tau);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(r, r, r * 0.7, 0, tau);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(r - r * 0.9, r);
+    ctx.lineTo(r + r * 0.9, r);
+    ctx.moveTo(r, r - r * 0.9);
+    ctx.lineTo(r, r + r * 0.9);
+    ctx.stroke();
+
+    const distant: { angle: number; colour: string }[] = [];
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(r, r, r - 2, 0, tau);
+    ctx.clip();
+    ctx.translate(r, r);
+
+    for (const p of players) {
+      if (!p.alive || p === me) continue;
+      const dx = delta(p.body[0][0] - cx);
+      const dy = delta(p.body[0][1] - cy);
+      const dist = Math.hypot(dx, dy);
+      if (dist > RADAR_RANGE) {
+        distant.push({ angle: Math.atan2(dy, dx), colour: p.colour });
+        continue;
+      }
+
+      // Draw nearby opponent trail segments, splitting cleanly across wrap jumps.
+      ctx.beginPath();
+      let prevX = Infinity;
+      let prevY = Infinity;
+      for (let i = 0; i < p.body.length; i++) {
+        const bx = delta(p.body[i][0] - cx);
+        const by = delta(p.body[i][1] - cy);
+        if (Math.hypot(bx, by) > RADAR_RANGE + 140) {
+          prevX = Infinity;
+          continue;
+        }
+        const sx = bx * ratio;
+        const sy = by * ratio;
+        if (prevX === Infinity || Math.abs(bx - prevX) > SIZE / 2 || Math.abs(by - prevY) > SIZE / 2) {
+          ctx.moveTo(sx, sy);
+        } else {
+          ctx.lineTo(sx, sy);
+        }
+        prevX = bx;
+        prevY = by;
+      }
+      ctx.strokeStyle = p.colour + '66';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      const hx = dx * ratio;
+      const hy = dy * ratio;
+      if (dist < CLOSE_THREAT_RANGE) {
+        dot(hx, hy, 5.5 + 2.5 * pulse, p.colour + '55');
+      }
+      if (p === leader) {
+        ctx.beginPath();
+        ctx.arc(hx, hy, (p.bot ? 3 : 3.8) + 2.2, 0, tau);
+        ctx.strokeStyle = '#ffea54';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      const headRadius = p.bot ? 3 : 3.8;
+      dot(hx, hy, headRadius + 0.9, '#020614cc');
+      dot(hx, hy, headRadius, p.colour);
+      ctx.strokeStyle = p.colour;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(hx, hy);
+      ctx.lineTo(hx + Math.cos(p.angle) * (headRadius + 3.2), hy + Math.sin(p.angle) * (headRadius + 3.2));
+      ctx.stroke();
+    }
+
+    // Player center marker with directional chevron.
+    dot(0, 0, 5.5, '#020614dd');
+    dot(0, 0, 4, '#ffffff');
+    ctx.save();
+    ctx.rotate(me.angle);
+    ctx.fillStyle = '#00f6ff';
+    ctx.beginPath();
+    ctx.moveTo(9, 0);
+    ctx.lineTo(3, -3.4);
+    ctx.lineTo(4.6, 0);
+    ctx.lineTo(3, 3.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+
+    // Distant opponent directional blips along the outer radar rim.
+    for (const blip of distant) {
+      const bx = r + Math.cos(blip.angle) * (r - 3.5);
+      const by = r + Math.sin(blip.angle) * (r - 3.5);
+      dot(bx, by, 2.2, blip.colour + 'cc');
+    }
+    ctx.restore();
   }
 
   return {
+    setBackground(next: BackgroundId) {
+      bgId = getBackground(next).id;
+    },
     preview(look: number, now: number) {
       ctx.setTransform(3, 0, 0, 3, 360, 120);
-      ctx.clearRect(-120,-40,240,80);
+      ctx.clearRect(-120, -40, 240, 80);
+      const bg = getBackground(bgId);
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(-118, -38, 236, 76, 14);
+      ctx.clip();
+      const scroll = now * 0.025;
+      ctx.save();
+      ctx.translate(-scroll, 0);
+      ctx.fillStyle = getPattern(bg.id);
+      ctx.fillRect(scroll - 120, -40, 240, 80);
+      ctx.restore();
+      const vignette = ctx.createRadialGradient(0, 0, 18, 0, 0, 130);
+      vignette.addColorStop(0, bg.fog[0]);
+      vignette.addColorStop(0.75, bg.fog[1]);
+      vignette.addColorStop(1, bg.fog[2]);
+      ctx.fillStyle = vignette;
+      ctx.fillRect(-120, -40, 240, 80);
       const body: Position[] = Array.from({ length: 20 }, (_, i) =>
         [76 - i * 8, 11 * Math.sin(i / 2.8 + now / 530)]);
       const angle = Math.atan2(body[0][1] - body[1][1], body[0][0] - body[1][0]);
@@ -402,6 +456,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
         orb(119 - t * 31, body[0][1] + Math.sin(t * Math.PI) * 5, 4 - t * 2, '#ffec56');
       }
       creature({ look, body, angle, colour: suits[look].colour, length: 20, boosting: false }, false, 0, 0, 120, 40, now);
+      ctx.restore();
     },
     update(next: GameState, id: string) {
       playerId = id;

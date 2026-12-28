@@ -1,12 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-test('joins the arena and displays other players', async ({ context, page, baseURL }) => {
-  await context.route('**/*', route => {
-    const { origin, pathname } = new URL(route.request().url());
-    if (origin !== baseURL || pathname.startsWith('/api/')) return route.abort();
-    return route.continue();
-  });
-  await page.addInitScript(() => {
+function installMockSnakeSocket(page) {
+  return page.addInitScript(() => {
     const fillText = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
       if (text === 'Alice' || text === 'Bob') window.snakeNameDrawn = true;
@@ -34,18 +29,60 @@ test('joins the arena and displays other players', async ({ context, page, baseU
     }
     window.WebSocket = MockSocket;
   });
+}
+
+function installRoutes(context, baseURL) {
+  return context.route('**/*', route => {
+    const { origin, pathname } = new URL(route.request().url());
+    if (origin !== baseURL) return route.abort();
+    if (pathname === '/api/snake/status') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ region: 'local', players: 4, bots: 7, capacity: 128, ts: Date.now() }),
+      });
+    }
+    if (pathname.startsWith('/api/')) return route.abort();
+    return route.continue();
+  });
+}
+
+test('joins the arena, picks server/background, uses double-tap boost and nearby radar', async ({ context, page, baseURL }) => {
+  await installRoutes(context, baseURL);
+  await installMockSnakeSocket(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#snake');
-  await expect(page.getByLabel('Arena region')).toHaveValue(baseURL);
-  const regionKeyWasBlocked = await page.getByLabel('Arena region').evaluate(element => {
-    element.focus();
-    return !element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-  });
-  expect(regionKeyWasBlocked).toBe(false);
+
+  // Server picker trigger displays live player count and latency.
+  const serverBtn = page.locator('#snake-server-btn');
+  await expect(serverBtn).toBeVisible();
+  await expect(serverBtn).toContainText('4 online');
+  await expect(serverBtn).toContainText('ms');
+  await serverBtn.click();
+  const serverDialog = page.locator('#snake-server-dialog');
+  await expect(serverDialog).toBeVisible();
+  await expect(serverDialog.locator('.snake-server-tile').first()).toContainText('4 online');
+  await expect(serverDialog.locator('.snake-server-tile').first()).toContainText('ms');
+  await serverDialog.locator('.snake-server-tile').first().click();
+  await expect(serverDialog).toBeHidden();
+
   const nameInput = page.getByLabel('Player name');
   expect((await nameInput.boundingBox()).width).toBeGreaterThan(200);
   await nameInput.fill('Alice');
+
   const preview = page.locator('#snake-preview');
+  const cyberPreview = await preview.evaluate(canvas => canvas.toDataURL());
+  // Background picker switches live preview theme and persists.
+  const heartsBtn = page.getByRole('button', { name: 'Sweet Hearts' });
+  await heartsBtn.click();
+  await expect(heartsBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.snake-bg-label')).toContainText('Sweet Hearts');
+  expect(await preview.evaluate(canvas => canvas.toDataURL())).not.toBe(cyberPreview);
+  // Switch back to Cyber Hex so default arena pixel checks run against Cyber Hex.
+  const cyberBtn = page.getByRole('button', { name: 'Cyber Hex' });
+  await cyberBtn.click();
+  await expect(cyberBtn).toHaveAttribute('aria-pressed', 'true');
+
   const original = await preview.evaluate(canvas => canvas.toDataURL());
   await page.getByRole('button', { name: 'Previous style' }).click();
   await expect(page.locator('.snake-look strong')).toHaveText('Cosmic DJ');
@@ -53,12 +90,17 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.snake-look strong')).toHaveText('Viking');
   expect(await preview.evaluate(canvas => canvas.toDataURL())).not.toBe(original);
+
   await expect(page.locator('#cli-section')).toBeHidden();
   await expect(page.locator('#workspace-desc')).toBeHidden();
-  await expect(page.locator('.snake-tips')).toBeVisible();
+  await expect(page.locator('.snake-controls-bar')).toBeVisible();
+  await expect(page.locator('.snake-controls-bar')).toContainText('Drag anywhere');
+  await expect(page.locator('.snake-controls-bar')).toContainText('Double-tap & hold');
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeInViewport();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
+
   expect(await page.evaluate(() => window.joinLook)).toBe(1);
+  await expect(page.locator('#snake-boost')).toHaveCount(0);
   await expect(page.locator('#snake-connection')).toContainText('Connected');
   await expect(page.locator('#snake-leaderboard')).toContainText('Alice (you)');
   await expect(page.locator('#snake-leaderboard')).toContainText('Bob');
@@ -68,6 +110,7 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await expect(page.locator('#snake-stats')).toContainText('Rank 2/3');
   expect(await page.evaluate(() => window.snakeNameDrawn)).toBeUndefined();
   await expect(page.locator('#snake-effects')).toContainText('Super Magnet 5s');
+
   const canvas = page.locator('#snake-canvas');
   await expect.poll(() => canvas.evaluate(el => {
     const ctx = el.getContext('2d');
@@ -77,16 +120,56 @@ test('joins the arena and displays other players', async ({ context, page, baseU
       pixel(11, 68)[0] > pixel(11, 68)[1] + 45,
       pixel(12, 0)[2] > 150 && pixel(80, 0)[2] < 100];
   })).toEqual([true, true, true, true, true, true, true]);
+
+  // Verify the bottom-left circular radar draws nearby opponent marker (Flux at +100, 0 in red).
+  await expect.poll(() => canvas.evaluate(el => {
+    const ctx = el.getContext('2d');
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    const dpr = el.width / w;
+    const size = Math.max(106, Math.min(144, Math.min(w, h) * 0.28));
+    const r = size / 2;
+    const left = Math.floor(16 * dpr);
+    const top = Math.floor((h - size - 20) * dpr);
+    const data = ctx.getImageData(left, top, Math.floor(size * dpr), Math.floor(size * dpr)).data;
+    let foundOpponentRed = false;
+    let foundPlayerWhite = false;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] > 200 && data[i + 1] < 120 && data[i + 2] < 120) foundOpponentRed = true;
+      if (data[i] > 240 && data[i + 1] > 240 && data[i + 2] > 240) foundPlayerWhite = true;
+    }
+    return { foundOpponentRed, foundPlayerWhite, r };
+  })).toMatchObject({ foundOpponentRed: true, foundPlayerWhite: true });
+
+  // Single-finger drag steers without boosting.
   const touch = await context.newCDPSession(page);
   const finger = { x: 122, y: 522, id: 1 };
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
   await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...finger, y: 610 }] });
   await expect(page.locator('#snake-stick')).toBeVisible();
+  await expect(page.locator('#snake-stick')).not.toHaveClass(/boosting/);
+  await expect.poll(() => page.evaluate(() => window.snakeInput)).toEqual({ type: 'turn', angle: Math.PI / 2, boost: false });
+
+  // Second finger anywhere also activates boost.
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...finger, y: 610 }, { x: 325, y: 770, id: 2 }] });
   await expect.poll(() => page.evaluate(() => window.snakeInput)).toEqual({ type: 'turn', angle: Math.PI / 2, boost: true });
+  await expect(page.locator('#snake-stick')).toHaveClass(/boosting/);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(page.locator('#snake-stick')).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.snakeInput.boost)).toBe(false);
+
+  // Double-tap & hold anywhere activates boost and highlights joystick.
+  const tapPoint = { x: 240, y: 420, id: 1 };
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tapPoint] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tapPoint] });
+  await expect(page.locator('#snake-stick')).toBeVisible();
+  await expect(page.locator('#snake-stick')).toHaveClass(/boosting/);
+  await expect.poll(() => page.evaluate(() => window.snakeInput.boost)).toBe(true);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.locator('#snake-stick')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.snakeInput.boost)).toBe(false);
+
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(viewport);
     await expect.poll(() => canvas.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
@@ -98,6 +181,7 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await expect.poll(() => page.evaluate(() => window.snakeInput.boost)).toBe(false);
   await page.keyboard.press('ArrowUp');
   await expect.poll(() => page.evaluate(() => window.snakeInput.angle)).toBe(-Math.PI / 2);
+
   await page.evaluate(() => window.snakeSocket.onmessage({ data: JSON.stringify({ type: 'state', food: [], players: [
     { id: 'alice', name: 'Alice', colour: '#00ffff', angle: 0, body: [[1,1]], alive: false, score: 2 },
   ] }) }));
@@ -107,24 +191,46 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await expect(page.locator('#snake-game')).toBeVisible();
   await page.getByRole('button', { name: 'LEAVE ARENA' }).click();
   await expect(nameInput).toBeEnabled();
-  await expect(page.getByLabel('Arena region')).toBeEnabled();
+  await expect(serverBtn).toBeEnabled();
   await expect(page.locator('#snake-join')).toBeVisible();
   await nameInput.fill('');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.joinName)).toMatch(/^Guest[0-9]{4}$/);
 });
 
+test('renders Sweet Hearts arena background distinctly when selected', async ({ context, page, baseURL }) => {
+  await installRoutes(context, baseURL);
+  await installMockSnakeSocket(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#snakey');
+  await expect(page.getByRole('heading', { name: 'Snakey' })).toBeVisible();
 
-test('lists Multiplayer Snake in the Games category', async ({ context, page, baseURL }) => {
-  await context.route('**/*', route => {
-    const { origin, pathname } = new URL(route.request().url());
-    if (origin !== baseURL || pathname.startsWith('/api/')) return route.abort();
-    return route.continue();
+  await page.getByRole('button', { name: 'Cyber Hex' }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('#snake-connection')).toContainText('Connected');
+  const canvas = page.locator('#snake-canvas');
+  const cyberPixel = await canvas.evaluate(el => {
+    const ctx = el.getContext('2d');
+    return [...ctx.getImageData(20, 200, 1, 1).data];
   });
+  await page.getByRole('button', { name: 'LEAVE ARENA' }).click();
+
+  await page.getByRole('button', { name: 'Sweet Hearts' }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('#snake-connection')).toContainText('Connected');
+  await expect.poll(() => canvas.evaluate((el, cyber) => {
+    const ctx = el.getContext('2d');
+    const p = [...ctx.getImageData(20, 200, 1, 1).data];
+    return p[0] > cyber[0] + 15 || p[0] > p[2] + 5;
+  }, cyberPixel)).toBe(true);
+});
+
+test('lists Snakey in the Games category', async ({ context, page, baseURL }) => {
+  await installRoutes(context, baseURL);
   await page.goto('/');
   const games = page.locator('#tool-options > div').filter({ has: page.getByText('Games', { exact: true }) });
-  await expect(games.getByRole('option', { name: 'Multiplayer Snake' })).toBeVisible();
-  await games.getByRole('option', { name: 'Multiplayer Snake' }).click();
+  await expect(games.getByRole('option', { name: 'Snakey' })).toBeVisible();
+  await games.getByRole('option', { name: 'Snakey' }).click();
   await expect(page).toHaveURL(/#snake$/);
-  await expect(page.getByRole('heading', { name: 'Multiplayer Snake' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Snakey' })).toBeVisible();
 });

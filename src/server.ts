@@ -55,11 +55,14 @@ process.on('unhandledRejection', (reason) => {
   console.error('unhandledRejection', reason);
 });
 
-const app = createApp({ serveStatic });
 const snake = new SnakeGame();
 let snakeTimer: ReturnType<typeof setInterval> | null = null;
 let snakeConnections = 0;
 const MAX_SNAKE_CONNECTIONS = 128;
+const app = createApp({
+  serveStatic,
+  getSnakeStatus: () => snake.status(MAX_SNAKE_CONNECTIONS),
+});
 
 type SnakeSocket = { id: string; joined: boolean; lastMessage: number };
 

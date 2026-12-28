@@ -75,6 +75,7 @@ export interface AppOptions {
   serveStatic?: (pathname: string, method: string) => Promise<StaticAssetResult | null>;
   fetchImpl?: typeof fetch;
   webhookStore?: WebhookStore;
+  getSnakeStatus?: () => { players: number; bots: number; capacity: number };
 }
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -436,12 +437,27 @@ export function createApp(options: AppOptions = {}) {
             pathname === '/api/download' ||
             pathname === '/api/upload' ||
             pathname === '/api/node' ||
-            pathname === '/api/nodes')
+            pathname === '/api/nodes' ||
+            pathname === '/api/snake/status')
         ) {
           return new Response(null, {
             status: 204,
             headers: { ...regionCorsHeaders, 'Access-Control-Max-Age': '86400' },
           });
+        }
+
+        if (pathname === '/api/snake/status') {
+          if (request.method !== 'GET') {
+            return new Response(null, {
+              status: 405,
+              headers: { Allow: 'GET, OPTIONS', ...regionCorsHeaders, ...SECURITY_HEADERS },
+            });
+          }
+          const stats = options.getSnakeStatus?.() ?? { players: 0, bots: 0, capacity: 128 };
+          return Response.json(
+            { region: currentRegion, ...stats, ts: Date.now() },
+            { headers: { ...JSON_HEADERS, ...regionCorsHeaders } },
+          );
         }
 
         if (pathname === '/api/node') {
