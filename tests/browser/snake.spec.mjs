@@ -19,6 +19,7 @@ test('joins the arena and displays other players', async ({ context, page, baseU
       send(message) {
         window.snakeInput = JSON.parse(message); window.snakeLastAction = window.snakeInput.type;
         if (window.snakeLastAction !== 'join') return;
+        window.joinLook = window.snakeInput.look;
         queueMicrotask(() => {
           this.onmessage?.({ data: JSON.stringify({ type: 'joined', id: 'alice' }) });
           this.onmessage?.({ data: JSON.stringify({ type: 'state', food: [[50,50]], pickups: [{ x: 0, y: -150, kind: 'magnet' }], drops: [[1, 0, 100, '#ff0099']], players: [
@@ -43,8 +44,15 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   const nameInput = page.getByLabel('Player name');
   expect((await nameInput.boundingBox()).width).toBeGreaterThan(200);
   await nameInput.fill('Alice');
+  const preview = page.locator('#snake-preview');
+  const original = await preview.evaluate(canvas => canvas.toDataURL());
+  await page.getByRole('combobox', { name: 'Body' }).selectOption('worm');
+  await page.getByRole('combobox', { name: 'Build' }).selectOption('slim');
+  await page.getByRole('combobox', { name: 'Headwear' }).selectOption('hat');
+  expect(await preview.evaluate(canvas => canvas.toDataURL())).not.toBe(original);
   await expect(page.getByRole('button', { name: 'JOIN ARENA' })).toHaveClass(/hero-cta-primary/);
   await page.getByRole('button', { name: 'JOIN ARENA' }).click();
+  expect(await page.evaluate(() => window.joinLook)).toEqual({ shape: 'worm', build: 'slim', gear: 'hat' });
   await expect(page.locator('#snake-connection')).toContainText('Connected');
   await expect(page.locator('#snake-leaderboard')).toContainText('Alice (you)');
   await expect(page.locator('#snake-leaderboard')).toContainText('Bob');

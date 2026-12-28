@@ -1,6 +1,6 @@
 import { detectRegionFromHost, resolveRegionNodes } from '../../shared/regions.ts';
 
-import { POWERS, TICK_MS, type GameState } from '../../shared/snake.ts';
+import { parseLook, restoreTrail, type Snake, POWERS, TICK_MS, type GameState } from '../../shared/snake.ts';
 import { effects, createRenderer } from './snake-render.ts';
 
 export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () => void {
@@ -14,6 +14,13 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         <label for="snake-region" class="mb-2 block font-fira text-[11px] font-bold uppercase tracking-[0.14em] text-[#aaa]">Arena region</label>
         <select id="snake-region" class="cyber-select w-full text-base sm:text-sm"></select>
       </div>
+      <fieldset class="snake-look sm:col-span-2">
+        <legend class="sr-only">Snake appearance</legend>
+        <canvas id="snake-preview" width="320" height="124" aria-label="Style preview"></canvas>
+        ${[['shape', 'Body', 'Snake', 'Worm'], ['build', 'Build', 'Regular', 'Slim', 'Fat'], ['gear', 'Headwear', 'Helmet', 'Hat', 'None']].map(([key, title, ...options]) =>
+          `<label>${title}<select class="cyber-select" name="${key}">${options.map(o => `<option value="${o.toLowerCase()}">${o}</option>`).join('')}</select></label>`
+        ).join('')}
+      </fieldset>
       <div class="flex flex-wrap gap-3 sm:col-span-2">
         <button type="submit" class="group hero-cta-sm hero-cta-primary relative inline-flex h-11 items-center justify-center overflow-hidden px-6 text-xs font-black uppercase leading-none text-black transition-all duration-200 hover:scale-[1.03] disabled:pointer-events-none disabled:opacity-40 cursor-pointer">
           <span class="relative z-10 tracking-[0.16em]">JOIN ARENA</span>
@@ -26,7 +33,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       <strong class="font-fira text-cyan-300">HOW TO PLAY</strong>
       <p class="mt-2">Point, drag or use WASD / arrows to steer. Hold Boost, Space or the mouse button to trade length for speed.</p>
       <p>Eat glowing orbs. Dodge other players and computer-controlled snakes. Edges wrap around.</p>
-      <p class="mt-2 text-cyan-200">Look for your neon helmet. Steer near a fallen snake’s glowing trail to pull in orbs worth 5× the points and growth.</p>
+      <p class="mt-2 text-cyan-200">Follow the cyan pointer on your head. Steer near a fallen snake’s glowing trail to pull in orbs worth 5× the points and growth.</p>
       <div class="mt-3 flex flex-wrap gap-3">${POWERS.map(kind => {
         const { name, icon, colour } = effects[kind];
         return `<span class="flex items-center gap-1" style="color:${colour}"><svg width="20" height="20" viewBox="-18 -18 36 36" aria-hidden="true"><path d="${icon}" fill="none" stroke="currentColor" stroke-width="3"/></svg>${name}</span>`;
@@ -56,6 +63,10 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       </div>
     </dialog>`;
   const form = controls.querySelector<HTMLFormElement>('#snake-join')!;
+  const appearance = () => parseLook(Object.fromEntries(new FormData(form)));
+  const preview = createRenderer(controls.querySelector<HTMLCanvasElement>('#snake-preview')!);
+  preview.preview(appearance());
+  form.addEventListener('change', () => preview.preview(appearance()));
   const name = controls.querySelector<HTMLInputElement>('#snake-name')!;
   const region = controls.querySelector<HTMLSelectElement>('#snake-region')!;
   const leave = output.querySelector<HTMLButtonElement>('#snake-leave')!;
@@ -92,6 +103,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   const boost = output.querySelector<HTMLButtonElement>('#snake-boost')!;
   const stick = output.querySelector<HTMLElement>('#snake-stick')!;
   const knob = stick.querySelector('span')!;
+  let trails = new Map<string, Snake>();
   let socket: WebSocket | null = null;
   let food: GameState['food'] = [];
   let playerId = '', nickname = '', lastRanking = '';
@@ -120,7 +132,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     const ranked = state.players.filter(p => p.alive).sort((a, b) => b.score - a.score);
     const humans = state.players.filter(p => !p.bot).length;
     const bots = state.players.length - humans;
-    stats.textContent = alive ? `Score ${me.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}` : `Score ${me.score}`;
+    stats.textContent = alive ? `Score ${me.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}\nLength ${me.length ?? me.body.length}` : `Score ${me.score}`;
     stats.style.color = me.colour;
     for (const { badge, kind } of badges) {
       const remaining = alive && me.powers?.[kind];
@@ -154,6 +166,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     nickname = playerId = lastRanking = '';
     alive = false;
     resetInput();
+    trails.clear();
     render.stop();
     game.close();
     name.disabled = region.disabled = form.querySelector('button')!.disabled = false;
@@ -168,7 +181,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     const current = new WebSocket(url);
     socket = current;
-    current.onopen = () => current.send(JSON.stringify({ type: 'join', name: nickname }));
+    current.onopen = () => current.send(JSON.stringify({ type: 'join', name: nickname, look: appearance() }));
     current.onmessage = event => {
       if (socket !== current) return;
       let data;
@@ -178,7 +191,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         connection.textContent = 'Connected';
       } else if (data.type === 'state') {
         if (data.food) food = data.food;
-        update({ ...data, food });
+        const players = data.players.map((p: Snake) => restoreTrail(p, trails.get(p.id)));
+        trails = new Map(players.map((p: Snake) => [p.id, p]));
+        update({ ...data, players, food });
       }
       else if (data.type === 'error') { exit(); status.textContent = data.message; }
     };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SnakeGame } from '../src/server/games/snake.ts';
-import { SIZE, START_LENGTH, MIN_LENGTH, delta } from '../src/shared/snake.ts';
+import { restoreTrail, radius, SIZE, START_LENGTH, MIN_LENGTH, delta } from '../src/shared/snake.ts';
 
 function arena(random = () => .5) {
   const game = new SnakeGame(random);
@@ -207,14 +207,47 @@ describe('multiplayer snake', () => {
     expect(b.alive).toBe(ticks === 1);
   });
 
-  it('stretches through turns and retracts when boost is released', () => {
+  it('spends length during boost without refunding it on release', () => {
     const { game, a } = arena();
     game.turn(a.id, .6, true);
     game.tick(); game.tick(); game.tick();
-    expect(a.body.length).toBeGreaterThan(a.length);
+    expect(a.body.length).toBe(START_LENGTH - 1);
     game.turn(a.id, .6, false);
     game.tick(); game.tick(); game.tick();
-    expect(a.body.length).toBe(a.length);
+    expect(a.body.length).toBe(START_LENGTH - 1);
+  });
+
+  it('shortens the visible tail while previously collected growth is pending', () => {
+    const { game, a } = arena();
+    a.length += 10;
+    game.turn(a.id, 0, true);
+    game.tick(); game.tick(); game.tick();
+    expect(a.body.length).toBe(START_LENGTH - 1);
+    expect(a.length).toBe(START_LENGTH + 9);
+  });
+
+  it('grows beyond 160 and reconstructs boosted and turning trails across full frames', () => {
+    const { game, a } = arena();
+    game.leave('b');
+    let previous = game.snapshot().players[0];
+    for (let i = 0; i < 215; i++) {
+      if (i < 90) game.food = [{ ...a.body[0] }];
+      game.turn(a.id, i / 18, i >= 200);
+      game.tick();
+      const packet = game.broadcastFrame().players[0];
+      previous = restoreTrail(packet, previous);
+      expect(previous.body).toEqual(game.snapshot().players[0].body);
+    }
+    expect(previous.body.length).toBeGreaterThan(160);
+    expect(radius(previous)).toBeGreaterThan(radius({ length: START_LENGTH }));
+  });
+
+  it('validates appearance fields and retains the chosen style after replay', () => {
+    const { game } = arena();
+    game.join('c', 'Carol', false, { shape: 'worm', build: 'fat', gear: 'invalid' });
+    game.players.get('c')!.alive = false;
+    game.respawn('c');
+    expect(game.snapshot().players[2].look).toEqual({ shape: 'worm', build: 'fat', gear: 'helmet' });
   });
 
   it('wraps on both axes and ignores its own body', () => {
