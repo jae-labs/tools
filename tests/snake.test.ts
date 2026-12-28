@@ -94,14 +94,66 @@ describe('multiplayer snake', () => {
     game.tick(); game.tick(); game.tick();
     expect(a.score).toBe(1);
     expect(a.body.length).toBe(START_LENGTH + 2);
-    game.players.get('b')!.body = [{ x: x + 50, y }, { x: x + 42, y }];
+    game.players.get('b')!.body = [{ x: x + 66, y }, { x: x + 58, y }, { x: x + 50, y }];
     game.tick();
     expect(a.alive).toBe(false);
-    expect(game.food.length).toBeGreaterThan(1);
+    const drops = game.snapshot().drops;
+    expect(drops).toHaveLength(5);
+    expect(drops.every(d => d[3] === a.colour)).toBe(true);
+    expect(drops[0].slice(1, 3)).toEqual([a.body[0].x, y]);
+    expect(drops.at(-1)!.slice(1, 3)).toEqual([a.body.at(-1)!.x, y]);
     game.respawn('a');
     expect(a.alive).toBe(true);
     expect(a.score).toBe(0);
     expect(a.body).toHaveLength(START_LENGTH);
+  });
+
+  function singleDrop() {
+    const { game, a, b } = arena();
+    a.body = [{ x: 0, y: 100 }];
+    b.body = Array.from({ length: 10 }, (_, i) => ({ x: 90 - i * 8, y: 100 }));
+    game.tick();
+    expect(a.alive).toBe(false);
+    expect(b.alive).toBe(true);
+    expect(game.snapshot().drops).toEqual([[1, 8, 100, a.colour]]);
+    return { game, b };
+  }
+
+  it('pulls across the seam and awards five points and ten links once', () => {
+    const { game, b } = singleDrop();
+    b.body = [{ x: SIZE - 60, y: 100 }];
+    game.tick();
+    expect(game.broadcastFrame().drops[0][1]).toBe(SIZE - 12);
+    expect(b.score).toBe(0);
+    game.tick();
+    game.tick();
+    expect(game.snapshot().drops).toEqual([]);
+    expect(b.length).toBe(START_LENGTH + 10);
+    game.tick();
+    expect(b.score).toBe(5);
+  });
+
+  it('awards a contested orb only to the closest living head', () => {
+    const { game, b } = singleDrop();
+    game.join('c', 'Carol');
+    const c = game.players.get('c')!;
+    b.body = [{ x: 0, y: 80 }];
+    c.body = [{ x: 0, y: 111 }];
+    game.tick();
+    expect(b.score).toBe(0);
+    expect(c.score).toBe(5);
+    expect(game.snapshot().drops).toEqual([]);
+  });
+
+  it('expires untouched rewards and clears them when the arena empties', () => {
+    const { game, b } = singleDrop();
+    b.body = [{ x: 0, y: 400 }];
+    for (let i = 0; i < 600; i++) game.tick();
+    expect(game.snapshot().drops).toEqual([]);
+    const next = singleDrop().game;
+    next.leave('a');
+    next.leave('b');
+    expect(next.snapshot().drops).toEqual([]);
   });
 
   it('wraps on both axes and ignores its own body', () => {
