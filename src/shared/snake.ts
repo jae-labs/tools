@@ -3,6 +3,7 @@ export const TICK_MS = 50;
 export const RADIUS = 13;
 export const START_LENGTH = 18;
 export const MIN_LENGTH = 10;
+export const MAX_BODY_LENGTH = 500;
 export const wrap = (v: number) => (v % SIZE + SIZE) % SIZE;
 export const delta = (v: number) => v - SIZE * Math.round(v / SIZE);
 export type Point = { x: number; y: number };

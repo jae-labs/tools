@@ -535,7 +535,20 @@ body:has(#snake-game[open]) { overflow: hidden; }
   left: max(14px, env(safe-area-inset-left)); z-index: 3;
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
 }
-#snake-leave { pointer-events: auto; }
+.snake-hud-actions {
+  display: flex; align-items: center; gap: 6px; pointer-events: auto;
+}
+#snake-leave, #snake-mute { pointer-events: auto; }
+.snake-mute-btn {
+  width: 38px; padding: 0; display: inline-grid; place-items: center;
+}
+.snake-mute-btn svg { width: 19px; height: 19px; }
+.snake-mute-btn .icon-sound-off { display: none; }
+.snake-mute-btn[aria-pressed="true"] {
+  filter: saturate(.35) brightness(.86);
+}
+.snake-mute-btn[aria-pressed="true"] .icon-sound-on { display: none; }
+.snake-mute-btn[aria-pressed="true"] .icon-sound-off { display: block; }
 #snake-stats {
   display: inline-block; white-space: pre-line;
   padding: 6px 11px; border-radius: 14px;

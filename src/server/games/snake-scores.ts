@@ -26,6 +26,9 @@ export type SqlExecutor = (
 ) => Promise<Record<string, unknown>[]>;
 
 const FETCH_LIMIT = 25;
+export const MIN_PERSIST_SCORE = 5;
+export const MAX_PERSISTED_ROWS = 500;
+const DEFAULT_PRUNE_EVERY_WRITES = 10;
 const DEFAULT_CACHE_TTL_MS = 2_000;
 const MAX_RETRY_ATTEMPTS = 5;
 const DEFAULT_RETRY_DELAY_MS = 250;
@@ -84,7 +87,7 @@ function sanitizeRun(run: SnakeRunRecord): { nameKey: string; name: string; scor
   if (run.bot) return null;
   if (!Number.isFinite(run.score)) return null;
   const score = Math.floor(run.score);
-  if (score <= 0) return null;
+  if (score < MIN_PERSIST_SCORE) return null;
   const validated = validateSnakeName(run.name);
   if (!validated.ok) return null;
   const rawLength = Number.isFinite(run.length) ? Math.floor(run.length) : 18;
@@ -116,16 +119,22 @@ export function createPgSnakeScoreStore(
     now?: () => number;
     cacheTtlMs?: number;
     retryDelayMs?: number;
+    maxRows?: number;
+    pruneEveryWrites?: number;
     sleep?: (ms: number) => Promise<void>;
   } = {},
 ): SnakeScoreStore {
   const now = opts.now ?? Date.now;
   const cacheTtlMs = opts.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
   const retryDelayMs = opts.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+  const maxRows = Math.max(1, Math.floor(opts.maxRows ?? MAX_PERSISTED_ROWS));
+  const pruneEveryWrites = Math.max(1, Math.floor(opts.pruneEveryWrites ?? DEFAULT_PRUNE_EVERY_WRITES));
   const sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 
   let initPromise: Promise<void> | null = null;
   let cache: { entries: SnakeLeaderboardEntry[]; expiresAt: number } | null = null;
+  let inflightRead: Promise<SnakeLeaderboardEntry[]> | null = null;
+  let writesSincePrune = 0;
 
   async function ensureSchema(): Promise<void> {
     if (!initPromise) {
@@ -175,6 +184,21 @@ export function createPgSnakeScoreStore(
         retryDelayMs,
         sleep,
       );
+      if (++writesSincePrune >= pruneEveryWrites) {
+        writesSincePrune = 0;
+        await withRetry(
+          () => sql`
+            delete from snake_scores
+            where name_key in (
+              select name_key from snake_scores
+              order by best_score desc, updated_at asc
+              offset ${maxRows}
+            )
+          `,
+          retryDelayMs,
+          sleep,
+        );
+      }
       cache = null;
     },
 
@@ -184,25 +208,33 @@ export function createPgSnakeScoreStore(
       if (cache && ts < cache.expiresAt) {
         return cache.entries.slice(0, safeLimit);
       }
-      await ensureSchema();
-      const rows = await withRetry(
-        () => sql`
-          select name, best_score, best_length, games_played, updated_at
-          from snake_scores
-          order by best_score desc, updated_at asc
-          limit ${FETCH_LIMIT}
-        `,
-        retryDelayMs,
-        sleep,
-      );
-      const entries: SnakeLeaderboardEntry[] = rows.map((row) => ({
-        name: String(row.name ?? ''),
-        score: Number(row.best_score ?? 0),
-        length: Number(row.best_length ?? 18),
-        gamesPlayed: Number(row.games_played ?? 1),
-        updatedAt: normalizeTimestamp(row.updated_at),
-      }));
-      cache = { entries, expiresAt: ts + cacheTtlMs };
+      if (!inflightRead) {
+        inflightRead = (async () => {
+          await ensureSchema();
+          const rows = await withRetry(
+            () => sql`
+              select name, best_score, best_length, games_played, updated_at
+              from snake_scores
+              order by best_score desc, updated_at asc
+              limit ${FETCH_LIMIT}
+            `,
+            retryDelayMs,
+            sleep,
+          );
+          const entries: SnakeLeaderboardEntry[] = rows.map((row) => ({
+            name: String(row.name ?? ''),
+            score: Number(row.best_score ?? 0),
+            length: Number(row.best_length ?? 18),
+            gamesPlayed: Number(row.games_played ?? 1),
+            updatedAt: normalizeTimestamp(row.updated_at),
+          }));
+          cache = { entries, expiresAt: now() + cacheTtlMs };
+          return entries;
+        })().finally(() => {
+          inflightRead = null;
+        });
+      }
+      const entries = await inflightRead;
       return entries.slice(0, safeLimit);
     },
   };
@@ -210,8 +242,11 @@ export function createPgSnakeScoreStore(
 
 export class MemorySnakeScoreStore implements SnakeScoreStore {
   private rows = new Map<string, SnakeLeaderboardEntry>();
+  private readonly maxRows: number;
 
-  constructor(private now: () => number = Date.now) {}
+  constructor(private now: () => number = Date.now, maxRows = MAX_PERSISTED_ROWS) {
+    this.maxRows = Math.max(1, Math.floor(maxRows));
+  }
 
   async recordRun(run: SnakeRunRecord): Promise<void> {
     const sanitized = sanitizeRun(run);
@@ -226,17 +261,21 @@ export class MemorySnakeScoreStore implements SnakeScoreStore {
         gamesPlayed: 1,
         updatedAt: iso,
       });
-      return;
+    } else {
+      const beatsBest = sanitized.score > existing.score;
+      const tiesBest = sanitized.score === existing.score;
+      this.rows.set(sanitized.nameKey, {
+        name: beatsBest || tiesBest ? sanitized.name : existing.name,
+        score: Math.max(existing.score, sanitized.score),
+        length: beatsBest || tiesBest ? sanitized.length : existing.length,
+        gamesPlayed: existing.gamesPlayed + 1,
+        updatedAt: beatsBest ? iso : existing.updatedAt,
+      });
     }
-    const beatsBest = sanitized.score > existing.score;
-    const tiesBest = sanitized.score === existing.score;
-    this.rows.set(sanitized.nameKey, {
-      name: beatsBest || tiesBest ? sanitized.name : existing.name,
-      score: Math.max(existing.score, sanitized.score),
-      length: beatsBest || tiesBest ? sanitized.length : existing.length,
-      gamesPlayed: existing.gamesPlayed + 1,
-      updatedAt: beatsBest ? iso : existing.updatedAt,
-    });
+    if (this.rows.size > this.maxRows) {
+      const kept = sortEntries([...this.rows.values()]).slice(0, this.maxRows);
+      this.rows = new Map(kept.map((entry) => [entry.name.toLowerCase(), entry]));
+    }
   }
 
   async getTopScores(limit = 10): Promise<SnakeLeaderboardEntry[]> {

@@ -11,6 +11,7 @@ import {
   RADIUS,
   START_LENGTH,
   MIN_LENGTH,
+  MAX_BODY_LENGTH,
   delta,
   wrap,
   type GameState,
@@ -24,6 +25,8 @@ const FOOD_COUNT = 460;
 const MAGNET_RADIUS = 88;
 const MAX_DROPS = 460;
 const DROP_TICKS = 30_000 / TICK_MS;
+const SPATIAL_CELL = 96; // > max combined giant+giant collision diameter (38 + 38 = 76)
+const GRID_DIM = SIZE / SPATIAL_CELL; // 30
 export const SAFE_SPAWN_RADIUS = 380;
 export const SAFE_HEAD_RADIUS = 520;
 export const SPAWN_GRACE_TICKS = 60; // 3 seconds at 50ms/tick
@@ -154,9 +157,11 @@ export class SnakeGame {
       magnet: Number.isFinite(previous.powers?.magnet) && previous.powers.magnet > 0 ? previous.powers.magnet : 0,
     };
     const score = Number.isFinite(previous.score) && previous.score > 0 ? Math.floor(previous.score) : 0;
-    const length = Number.isFinite(previous.length) ? Math.max(START_LENGTH, Math.floor(previous.length)) : START_LENGTH;
+    const length = Number.isFinite(previous.length)
+      ? Math.min(MAX_BODY_LENGTH, Math.max(START_LENGTH, Math.floor(previous.length)))
+      : START_LENGTH;
     const body = previous.body.length > 0
-      ? previous.body.map(([x, y]) => ({ x: wrap(x), y: wrap(y) }))
+      ? previous.body.slice(0, MAX_BODY_LENGTH).map(([x, y]) => ({ x: wrap(x), y: wrap(y) }))
       : this.spawn()?.body;
     if (!body) return false;
     this.food = this.food.filter(f => !body.some(part => near(part, f, RADIUS + 5)));
@@ -246,14 +251,18 @@ export class SnakeGame {
     p.boosting = boost && p.length > MIN_LENGTH;
   }
 
-  respawn(id: string) {
+  respawn(id: string): boolean {
     const p = this.players.get(id);
-    if (p && !p.alive) Object.assign(p, this.spawn(), { cooldown: 0 });
+    if (!p || p.alive) return false;
+    const next = this.spawn();
+    if (!next) return false;
+    Object.assign(p, next, { cooldown: 0 });
+    return true;
   }
 
   private feed(player: Player, points: number) {
     player.score += points;
-    player.length += 2 * points;
+    player.length = Math.min(MAX_BODY_LENGTH, player.length + 2 * points);
   }
 
   private nearest(point: Point, players: Player[], range: number) {
@@ -338,22 +347,62 @@ export class SnakeGame {
         p.body.length = Math.min(p.body.length, Math.max(MIN_LENGTH, visibleLength - cost));
         if (p.length === MIN_LENGTH) p.boosting = false;
       }
-      p.body.length = Math.min(p.body.length, p.length, p.boosting ? visibleLength : Infinity);
+      p.body.length = Math.min(p.body.length, p.length, MAX_BODY_LENGTH, p.boosting ? visibleLength : Infinity);
     }
+
+    // Build toroidal spatial hash grid for fast collision checks across wrap seams.
+    const grid = new Map<number, { owner: Player; point: Point; rad: number }[]>();
+    for (const p of live) {
+      if (p.spawning > 0) continue;
+      const rad = radius(p);
+      for (const part of p.body) {
+        const gx = Math.floor(wrap(part.x) / SPATIAL_CELL);
+        const gy = Math.floor(wrap(part.y) / SPATIAL_CELL);
+        const key = gy * GRID_DIM + gx;
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push({ owner: p, point: part, rad });
+      }
+    }
+
     // Resolve every impact against the same frame before scattering food.
     // Spawning snakes are intangible on both sides so neither side dies accidentally.
     for (const p of live) {
       if (p.spawning > 0) { p.alive = true; continue; }
+      if (p.powers.shield > 0) { p.alive = true; continue; }
       const head = p.body[0];
-      p.alive = p.powers.shield > 0 || !live.some(other =>
-        other !== p && other.spawning <= 0 && other.body.some(part => near(head, part, radius(p) + radius(other))));
+      const selfRad = radius(p);
+      const gx = Math.floor(wrap(head.x) / SPATIAL_CELL);
+      const gy = Math.floor(wrap(head.y) / SPATIAL_CELL);
+      let hit = false;
+      outer: for (let dy = -1; dy <= 1; dy++) {
+        const ny = (gy + dy + GRID_DIM) % GRID_DIM;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = (gx + dx + GRID_DIM) % GRID_DIM;
+          const bucket = grid.get(ny * GRID_DIM + nx);
+          if (!bucket) continue;
+          for (const entry of bucket) {
+            if (entry.owner === p) continue;
+            if (near(head, entry.point, selfRad + entry.rad)) {
+              hit = true;
+              break outer;
+            }
+          }
+        }
+      }
+      p.alive = !hit;
     }
+
     this.collect(live.filter(p => p.alive));
     for (const p of live) {
       if (p.alive) continue;
       if (p.bot) p.cooldown = 50;
-      // Fresh spawns (score === 0) drop a single orb to discourage suicide-feeding.
-      const count = p.score === 0 ? 1 : Math.min(MAX_DROPS, Math.ceil(p.body.length / 4));
+      // Cap death drops by earned score so suicide-feeding can never multiply points.
+      const earnedDrops = Math.max(1, Math.floor(p.score / DROP_VALUE));
+      const count = p.score === 0 ? 1 : Math.min(MAX_DROPS, Math.ceil(p.body.length / 4), earnedDrops);
       for (let i = 0; i < count; i++) {
         const part = p.body[Math.round(i * (p.body.length - 1) / Math.max(1, count - 1))];
         this.drops.push({ ...part, id: ++this.nextDrop, colour: p.colour, remaining: DROP_TICKS });

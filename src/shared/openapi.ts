@@ -701,7 +701,7 @@ export const API_ENDPOINTS: readonly ApiEndpointSpec[] = [
     summary: 'Snakey arena status',
     description: 'Reports the current region, online human player count, bot count, and arena capacity for Snakey.',
     responseType: 'application/json',
-    responseSummary: 'JSON object with `region`, `players`, `bots`, `capacity`, and `ts`.',
+    responseSummary: 'JSON object with `region`, `players`, `bots`, `capacity`, `ts`, and optional `health` runtime counters.',
     params: [],
   },
   {

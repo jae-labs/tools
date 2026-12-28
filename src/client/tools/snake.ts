@@ -1,35 +1,17 @@
 import { suits } from '../../shared/snake-styles.ts';
-import { detectRegionFromHost, resolveRegionNodes } from '../../shared/regions.ts';
-import { restoreTrail, type Snake, POWERS, TICK_MS, type GameState } from '../../shared/snake.ts';
+import { restoreTrail, type Snake, POWERS, TICK_MS, type GameState, type Timers } from '../../shared/snake.ts';
 import { SnakeGame } from '../../shared/snake-engine.ts';
 import { validateSnakeName } from '../../shared/snake-name.ts';
 import { BACKGROUNDS, DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 import { effects, createRenderer } from './snake-render.ts';
+import { createSnakeAudio } from './snake-audio.ts';
+import { createServerPicker } from './snake-servers.ts';
+import { createLeaderboardController } from './snake-leaderboard.ts';
+import { createSnakeInput } from './snake-input.ts';
 
 const BG_STORAGE_KEY = 'snakey-bg';
 const BEST_STORAGE_KEY = 'snakey-best';
-const DOUBLE_TAP_MS = 340;
-const PROBE_TIMEOUT_MS = 3500;
 const CONNECT_TIMEOUT_MS = 5000;
-
-interface LeaderboardEntry {
-  name: string;
-  score: number;
-  length: number;
-  gamesPlayed: number;
-  updatedAt: string;
-}
-
-interface ServerEntry {
-  id: string;
-  code: string;
-  label: string;
-  city: string;
-  url: string;
-  latency: number | null;
-  players: number | null;
-  online: boolean | null; // null while probing
-}
 
 function readSavedBackground(): BackgroundId {
   try {
@@ -64,38 +46,10 @@ function saveBestScore(score: number) {
   }
 }
 
-function signalTier(server: ServerEntry): { bars: number; cls: string; text: string } {
-  if (server.online === false) return { bars: 0, cls: 'sig-off', text: 'Offline' };
-  if (server.latency === null) return { bars: 0, cls: 'sig-pending', text: '…' };
-  const ms = Math.round(server.latency);
-  if (ms < 80) return { bars: 4, cls: 'sig-good', text: `${ms} ms` };
-  if (ms < 150) return { bars: 3, cls: 'sig-ok', text: `${ms} ms` };
-  if (ms < 230) return { bars: 2, cls: 'sig-warn', text: `${ms} ms` };
-  return { bars: 1, cls: 'sig-poor', text: `${ms} ms` };
-}
-
-function createSignalBars(bars: number, cls: string): HTMLElement {
-  const wrap = document.createElement('span');
-  wrap.className = `snake-signal ${cls}`;
-  wrap.setAttribute('aria-hidden', 'true');
-  for (let i = 1; i <= 4; i++) {
-    const bar = document.createElement('i');
-    if (i <= bars) bar.className = 'lit';
-    wrap.append(bar);
-  }
-  return wrap;
-}
-
-function playerLabel(server: ServerEntry): string {
-  if (server.online === false) return 'Offline';
-  if (server.players !== null) return `${server.players} online`;
-  if (server.online === true) return 'Online';
-  return 'Checking…';
-}
-
 export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () => void {
   let selectedBg: BackgroundId = readSavedBackground();
   const initialBg = getBackground(selectedBg);
+  const audio = createSnakeAudio();
 
   controls.innerHTML = `
     <form id="snake-join" novalidate>
@@ -191,7 +145,13 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       <div class="snake-viewport">
       <canvas id="snake-canvas" tabindex="0" aria-label="Snakey arena"></canvas>
       <div class="snake-hud">
-        <button type="button" id="snake-leave" class="snake-btn snake-btn-berry snake-btn-sm">LEAVE ARENA</button>
+        <div class="snake-hud-actions">
+          <button type="button" id="snake-leave" class="snake-btn snake-btn-berry snake-btn-sm">LEAVE ARENA</button>
+          <button type="button" id="snake-mute" class="snake-btn snake-btn-mint snake-btn-sm snake-mute-btn" aria-label="Mute sound" aria-pressed="false" title="Toggle sound">
+            <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm11.5 3a3.5 3.5 0 0 0-2-3.16v6.32a3.5 3.5 0 0 0 2-3.16zm-2-7.5v2.06a6 6 0 0 1 0 10.88v2.06a8 8 0 0 0 0-15z" fill="currentColor"/></svg>
+            <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm12.6 3 2.7 2.7-1.4 1.4-2.7-2.7-2.7 2.7-1.4-1.4 2.7-2.7-2.7-2.7 1.4-1.4 2.7 2.7 2.7-2.7 1.4 1.4-2.7 2.7z" fill="currentColor"/></svg>
+          </button>
+        </div>
         <div id="snake-stats"></div>
         <div id="snake-effects"></div>
         <span id="snake-connection" role="status"></span>
@@ -269,8 +229,8 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     preview.preview(selected, performance.now());
   }
   choose(0);
-  prev.onclick = () => choose(-1);
-  next.onclick = () => choose(1);
+  prev.onclick = () => { audio.click(); choose(-1); };
+  next.onclick = () => { audio.click(); choose(1); };
   picker.onkeydown = event => {
     if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
@@ -283,333 +243,16 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   };
 
   const name = controls.querySelector<HTMLInputElement>('#snake-name')!;
-  const serverBtn = controls.querySelector<HTMLButtonElement>('#snake-server-btn')!;
-  const serverDialog = controls.querySelector<HTMLDialogElement>('#snake-server-dialog')!;
-  const serverGrid = serverDialog.querySelector<HTMLElement>('.snake-server-grid')!;
-  const serverRefresh = serverDialog.querySelector<HTMLButtonElement>('#snake-server-refresh')!;
-  const serverClose = serverDialog.querySelector<HTMLButtonElement>('#snake-server-close')!;
+  const status = controls.querySelector<HTMLElement>('#snake-status')!;
   const bgLabelName = controls.querySelector<HTMLElement>('.snake-bg-label b')!;
   const bgButtons = [...controls.querySelectorAll<HTMLButtonElement>('.snake-bg-swatch')];
   const leave = output.querySelector<HTMLButtonElement>('#snake-leave')!;
-  const status = controls.querySelector<HTMLElement>('#snake-status')!;
+  const muteBtn = output.querySelector<HTMLButtonElement>('#snake-mute')!;
   const canvas = output.querySelector<HTMLCanvasElement>('#snake-canvas')!;
   const render = createRenderer(canvas);
   render.setBackground(selectedBg);
   const game = output.querySelector<HTMLDialogElement>('#snake-game')!;
-
-  function applyBackground(id: BackgroundId) {
-    selectedBg = getBackground(id).id;
-    const bg = getBackground(selectedBg);
-    bgLabelName.textContent = bg.name;
-    for (const btn of bgButtons) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.bg === selectedBg));
-    }
-    preview.setBackground(selectedBg);
-    render.setBackground(selectedBg);
-    saveBackground(selectedBg);
-    preview.preview(selected, performance.now());
-  }
-  for (const btn of bgButtons) {
-    btn.onclick = () => applyBackground(getBackground(btn.dataset.bg).id);
-  }
-
-  const knownRegion = detectRegionFromHost(location.host);
-  const productionHost = location.hostname === 'tools.justanother.engineer' || knownRegion !== 'local';
-  const servers: ServerEntry[] = productionHost
-    ? resolveRegionNodes({ currentOrigin: location.origin })
-      .filter((node): node is typeof node & { url: string } => Boolean(node.url))
-      .map(node => ({
-        id: node.id,
-        code: node.shortCode,
-        label: node.label,
-        city: node.city,
-        url: node.url,
-        latency: null,
-        players: null,
-        online: null,
-      }))
-    : [{
-        id: 'local',
-        code: 'LOC',
-        label: 'Local / preview',
-        city: 'Local',
-        url: location.origin,
-        latency: null,
-        players: null,
-        online: null,
-      }];
-
-  const defaultRegionId = knownRegion === 'local' ? 'eu-central-1' : knownRegion;
-  let selectedServerId = servers.find(s => s.id === defaultRegionId)?.id ?? servers[0].id;
-  let userPickedServer = false;
-  let probeController: AbortController | null = null;
-  let secondProbeTimer = 0;
-
-  function activeServer(): ServerEntry {
-    return servers.find(s => s.id === selectedServerId) ?? servers[0];
-  }
-
-  function renderServerUi() {
-    const current = activeServer();
-    const currentTier = signalTier(current);
-    serverBtn.querySelector('.snake-server-btn-code')!.textContent = current.code;
-    serverBtn.querySelector('.snake-server-btn-name')!.textContent = current.label;
-    serverBtn.querySelector('.snake-server-btn-players')!.textContent = playerLabel(current);
-    const pingSlot = serverBtn.querySelector('.snake-server-btn-ping')!;
-    pingSlot.replaceChildren(createSignalBars(currentTier.bars, currentTier.cls), Object.assign(document.createElement('span'), { textContent: currentTier.text }));
-    serverBtn.classList.toggle('is-offline', current.online === false);
-
-    const sorted = [...servers].sort((a, b) => {
-      const rank = (s: ServerEntry) => (s.online === true ? 0 : s.online === null ? 1 : 2);
-      const diff = rank(a) - rank(b);
-      if (diff !== 0) return diff;
-      const latA = a.latency ?? Number.POSITIVE_INFINITY;
-      const latB = b.latency ?? Number.POSITIVE_INFINITY;
-      return latA - latB;
-    });
-
-    serverGrid.replaceChildren();
-    for (const s of sorted) {
-      const tier = signalTier(s);
-      const tile = document.createElement('button');
-      tile.type = 'button';
-      tile.className = 'snake-server-tile';
-      if (s.id === selectedServerId) tile.classList.add('selected');
-      if (s.online === false) tile.classList.add('offline');
-      tile.setAttribute('aria-pressed', String(s.id === selectedServerId));
-
-      const top = document.createElement('div');
-      top.className = 'snake-tile-top';
-      const code = document.createElement('strong');
-      code.textContent = s.code;
-      const signalWrap = document.createElement('span');
-      signalWrap.className = 'snake-tile-sig';
-      signalWrap.append(createSignalBars(tier.bars, tier.cls));
-      top.append(code, signalWrap);
-
-      const label = document.createElement('div');
-      label.className = 'snake-tile-city';
-      label.textContent = s.label;
-
-      const bottom = document.createElement('div');
-      bottom.className = 'snake-tile-bottom';
-      const playersPill = document.createElement('span');
-      playersPill.className = 'snake-tile-players';
-      const dotEl = document.createElement('i');
-      dotEl.className = s.online === true ? 'online' : s.online === false ? 'off' : 'pending';
-      dotEl.setAttribute('aria-hidden', 'true');
-      playersPill.append(dotEl, playerLabel(s));
-
-      const ms = document.createElement('span');
-      ms.className = `snake-tile-ms ${tier.cls}`;
-      ms.textContent = tier.text;
-      bottom.append(playersPill, ms);
-
-      tile.append(top, label, bottom);
-      tile.onclick = () => {
-        selectedServerId = s.id;
-        userPickedServer = true;
-        renderServerUi();
-        void refreshAllTimeLeaderboard();
-        serverDialog.close();
-      };
-      serverGrid.append(tile);
-    }
-  }
-
-  let allTimeEntries: LeaderboardEntry[] = [];
-  let allTimeUnavailable = false;
-  let allTimeController: AbortController | null = null;
-  let allTimeRetryTimer = 0;
-
-  function renderAllTimeList(listEl: HTMLOListElement, entries: LeaderboardEntry[], maxRows: number, highlightName: string) {
-    listEl.replaceChildren();
-    const matchKey = highlightName.trim().toLowerCase();
-    for (const [idx, entry] of entries.slice(0, maxRows).entries()) {
-      const li = document.createElement('li');
-      if (matchKey && entry.name.toLowerCase() === matchKey) li.classList.add('self');
-      const pos = document.createElement('small');
-      pos.textContent = String(idx + 1).padStart(2, '0');
-      const label = document.createElement('span');
-      label.className = 'truncate';
-      label.textContent = entry.name;
-      const pts = document.createElement('b');
-      pts.textContent = String(entry.score);
-      li.append(pos, label, pts);
-      listEl.append(li);
-    }
-  }
-
-  function renderAllTimeUi() {
-    const lobbyList = controls.querySelector<HTMLOListElement>('#snake-lobby-ranking');
-    const lobbyNote = controls.querySelector<HTMLElement>('#snake-lobby-ranking-note');
-    if (lobbyList && lobbyNote) {
-      renderAllTimeList(lobbyList, allTimeEntries, 10, name.value);
-      if (allTimeUnavailable) {
-        lobbyNote.textContent = 'All-time ranking is unavailable right now.';
-      } else if (allTimeEntries.length === 0) {
-        lobbyNote.textContent = 'No online scores saved yet — be the first!';
-      } else {
-        lobbyNote.textContent = 'Only online matches are saved.';
-      }
-    }
-
-    const endList = output.querySelector<HTMLOListElement>('#snake-alltime-board');
-    const endStatus = output.querySelector<HTMLElement>('#snake-alltime-status');
-    const endNote = output.querySelector<HTMLElement>('#snake-alltime-note');
-    if (endList && endStatus && endNote) {
-      renderAllTimeList(endList, allTimeEntries, 5, nickname);
-      endStatus.classList.remove('is-online', 'is-offline');
-      if (playMode === 'offline') {
-        endStatus.textContent = 'Offline · Not saved';
-        endStatus.classList.add('is-offline');
-        endNote.textContent = 'Offline run — play online to save scores to the ranking.';
-        endNote.hidden = false;
-      } else if (allTimeUnavailable) {
-        endStatus.textContent = 'Unavailable';
-        endNote.textContent = 'Ranking could not be loaded right now.';
-        endNote.hidden = false;
-      } else {
-        endStatus.textContent = 'Online · Saved';
-        endStatus.classList.add('is-online');
-        endNote.textContent = allTimeEntries.length === 0 ? 'No online scores saved yet — be the first!' : '';
-        endNote.hidden = allTimeEntries.length > 0;
-      }
-    }
-  }
-
-  async function refreshAllTimeLeaderboard() {
-    allTimeController?.abort();
-    const controller = new AbortController();
-    allTimeController = controller;
-    try {
-      const target = new URL('/api/snake/leaderboard?limit=10', activeServer().url).toString();
-      const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
-      const combined = typeof AbortSignal.any === 'function' ? AbortSignal.any([controller.signal, timeout]) : controller.signal;
-      const res = await fetch(target, { signal: combined, cache: 'no-store' });
-      if (controller.signal.aborted) return;
-      if (!res.ok) {
-        allTimeUnavailable = true;
-        renderAllTimeUi();
-        return;
-      }
-      const data = (await res.json()) as { entries?: unknown };
-      if (controller.signal.aborted) return;
-      const list = Array.isArray(data.entries) ? data.entries : [];
-      allTimeEntries = list.filter((item): item is LeaderboardEntry => (
-        Boolean(item) && typeof item === 'object'
-        && typeof (item as LeaderboardEntry).name === 'string'
-        && typeof (item as LeaderboardEntry).score === 'number'
-      ));
-      allTimeUnavailable = false;
-      renderAllTimeUi();
-    } catch {
-      if (controller.signal.aborted) return;
-      allTimeUnavailable = true;
-      renderAllTimeUi();
-    }
-  }
-
-  async function measureServer(server: ServerEntry, signal: AbortSignal): Promise<{ online: boolean; latency: number | null; players: number | null }> {
-    const fetchWithTimeout = async (path: string) => {
-      const target = new URL(path, server.url).toString();
-      const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
-      const combined = typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : signal;
-      const started = performance.now();
-      const res = await fetch(target, { signal: combined, cache: 'no-store' });
-      const elapsed = Math.max(1, performance.now() - started);
-      return { res, elapsed };
-    };
-
-    try {
-      const { res, elapsed } = await fetchWithTimeout('/api/snake/status');
-      if (res.status === 404) {
-        const ping = await fetchWithTimeout('/api/ping');
-        if (!ping.res.ok) return { online: false, latency: null, players: null };
-        return { online: true, latency: ping.elapsed, players: null };
-      }
-      if (!res.ok) return { online: false, latency: null, players: null };
-      const body = (await res.json()) as { players?: unknown };
-      const players = typeof body.players === 'number' && Number.isFinite(body.players) && body.players >= 0 ? Math.floor(body.players) : null;
-      return { online: true, latency: elapsed, players };
-    } catch {
-      return { online: false, latency: null, players: null };
-    }
-  }
-
-  function autoPickBestServer() {
-    if (userPickedServer) return;
-    let best: ServerEntry | undefined;
-    for (const s of servers) {
-      if (s.online !== true || s.latency === null) continue;
-      if (!best || (best.latency ?? Infinity) > s.latency) best = s;
-    }
-    if (best) selectedServerId = best.id;
-  }
-
-  function probeServers() {
-    probeController?.abort();
-    clearTimeout(secondProbeTimer);
-    const controller = new AbortController();
-    probeController = controller;
-    serverRefresh.disabled = true;
-
-    const runPass = async (keepBestRtt: boolean) => {
-      await Promise.all(
-        servers.map(async server => {
-          const result = await measureServer(server, controller.signal);
-          if (controller.signal.aborted) return;
-          server.online = result.online;
-          if (result.online && result.latency !== null) {
-            server.latency = keepBestRtt && server.latency !== null ? Math.min(server.latency, result.latency) : result.latency;
-          } else if (!keepBestRtt || server.latency === null) {
-            server.latency = null;
-          }
-          if (result.players !== null || !keepBestRtt) server.players = result.players;
-          autoPickBestServer();
-          renderServerUi();
-        }),
-      );
-    };
-
-    void runPass(false).then(() => {
-      if (controller.signal.aborted) return;
-      void refreshAllTimeLeaderboard();
-      secondProbeTimer = window.setTimeout(() => {
-        if (controller.signal.aborted) return;
-        void runPass(true).finally(() => {
-          if (!controller.signal.aborted) serverRefresh.disabled = false;
-        });
-      }, 120);
-    });
-  }
-
-  renderServerUi();
-  probeServers();
-  void refreshAllTimeLeaderboard();
-
-  serverBtn.onclick = () => {
-    if (serverBtn.disabled) return;
-    renderServerUi();
-    serverDialog.showModal();
-  };
-  serverClose.onclick = () => serverDialog.close();
-  serverRefresh.onclick = () => probeServers();
-  serverDialog.onclick = event => {
-    if (event.target === serverDialog) serverDialog.close();
-  };
-
-  // Pages embeds the entire document beneath a fixed 64px navigation bar.
   const viewport = game.querySelector<HTMLElement>('.snake-viewport')!;
-  const observer = window.parent === window ? null : new IntersectionObserver(([entry]) => {
-    const { top, height } = entry.intersectionRect;
-    if (!height) return;
-    const inset = top > 0 ? 64 : 0;
-    viewport.style.top = top + inset + 'px';
-    viewport.style.height = Math.max(1, height - inset) + 'px';
-  }, { threshold: Array.from({ length: 101 }, (_, i) => i / 100) });
-  const animation = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 :
-    window.setInterval(() => { if (!game.open && !document.hidden) preview.preview(selected, performance.now()); }, 40);
   const board = output.querySelector<HTMLOListElement>('#snake-leaderboard')!;
   const count = output.querySelector<HTMLElement>('#snake-count')!;
   const timers = output.querySelector<HTMLElement>('#snake-effects')!;
@@ -643,12 +286,15 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   const offlineBtn = output.querySelector<HTMLButtonElement>('#snake-offline')!;
   const stick = output.querySelector<HTMLElement>('#snake-stick')!;
   const knob = stick.querySelector('span')!;
+
   let trails = new Map<string, Snake>();
   let socket: WebSocket | null = null;
   let food: GameState['food'] = [];
   let playerId = '', nickname = '', lastRanking = '';
-  let timer = 0, offlineTimer = 0, connectTimeout = 0, angle = 0;
-  let alive = false, boosting = false;
+  let timer = 0, offlineTimer = 0, connectTimeout = 0;
+  let alive = false;
+  let prevScore = 0;
+  let prevPowers: Timers = { vision: 0, shield: 0, giant: 0, magnet: 0 };
   let bestScore = readBestScore();
   let runRank = 0, runTotal = 0, runLength = 0, bestRankInRun = Infinity;
   let celebratedDeath = false;
@@ -656,11 +302,93 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   let hasJoinedOnline = false;
   let lastOnlinePlayer: Snake | null = null;
   let offlineGame: SnakeGame | null = null;
-  let keyBoosting = false, mouseBoosting = false;
-  let doubleTapBoostId: number | null = null;
-  let lastTapTime = 0;
-  const secondaryPointers = new Set<number>();
-  let origin: { x: number; y: number; id: number } | undefined;
+
+  const syncMuteUi = () => {
+    const muted = audio.isMuted();
+    muteBtn.setAttribute('aria-pressed', String(muted));
+    muteBtn.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+  };
+  syncMuteUi();
+  muteBtn.onclick = () => {
+    audio.toggleMute();
+    syncMuteUi();
+    if (!audio.isMuted()) audio.click();
+  };
+
+  function applyBackground(id: BackgroundId) {
+    selectedBg = getBackground(id).id;
+    const bg = getBackground(selectedBg);
+    bgLabelName.textContent = bg.name;
+    for (const btn of bgButtons) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.bg === selectedBg));
+    }
+    preview.setBackground(selectedBg);
+    render.setBackground(selectedBg);
+    saveBackground(selectedBg);
+    preview.preview(selected, performance.now());
+  }
+  for (const btn of bgButtons) {
+    btn.onclick = () => { audio.click(); applyBackground(getBackground(btn.dataset.bg).id); };
+  }
+
+  const hooks: { onServerChange?: () => void } = {};
+  const serverPicker = createServerPicker({
+    serverBtn: controls.querySelector<HTMLButtonElement>('#snake-server-btn')!,
+    serverDialog: controls.querySelector<HTMLDialogElement>('#snake-server-dialog')!,
+    serverGrid: controls.querySelector<HTMLElement>('.snake-server-grid')!,
+    serverRefresh: controls.querySelector<HTMLButtonElement>('#snake-server-refresh')!,
+    serverClose: controls.querySelector<HTMLButtonElement>('#snake-server-close')!,
+    onServerChange: () => { hooks.onServerChange?.(); },
+  });
+
+  const leaderboard = createLeaderboardController({
+    lobbyList: controls.querySelector<HTMLOListElement>('#snake-lobby-ranking')!,
+    lobbyNote: controls.querySelector<HTMLElement>('#snake-lobby-ranking-note')!,
+    endList: output.querySelector<HTMLOListElement>('#snake-alltime-board')!,
+    endStatus: output.querySelector<HTMLElement>('#snake-alltime-status')!,
+    endNote: output.querySelector<HTMLElement>('#snake-alltime-note')!,
+    getServer: () => serverPicker.activeServer(),
+    getLobbyName: () => name.value,
+    getActiveNickname: () => nickname,
+    getPlayMode: () => playMode,
+  });
+  hooks.onServerChange = () => { void leaderboard.refresh(); };
+  void leaderboard.refresh();
+
+  const triggerRespawn = () => {
+    audio.unlock();
+    audio.click();
+    if (playMode === 'offline' && offlineGame) {
+      offlineGame.respawn(playerId);
+      update(offlineGame.snapshot());
+      return;
+    }
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'respawn' }));
+  };
+
+  const input = createSnakeInput({
+    game,
+    canvas,
+    stick,
+    knob,
+    leaveButton: leave,
+    isAlive: () => alive,
+    isGameOverVisible: () => !end.hidden,
+    onExit: () => exit(),
+    onRespawn: triggerRespawn,
+    onUserGesture: () => audio.unlock(),
+  });
+
+  // Pages embeds the entire document beneath a fixed 64px navigation bar.
+  const observer = window.parent === window ? null : new IntersectionObserver(([entry]) => {
+    const { top, height } = entry.intersectionRect;
+    if (!height) return;
+    const inset = top > 0 ? 64 : 0;
+    viewport.style.top = top + inset + 'px';
+    viewport.style.height = Math.max(1, height - inset) + 'px';
+  }, { threshold: Array.from({ length: 101 }, (_, i) => i / 100) });
+  const animation = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 :
+    window.setInterval(() => { if (!game.open && !document.hidden) preview.preview(selected, performance.now()); }, 40);
 
   function renderLobbyBest() {
     if (bestScore > 0) {
@@ -679,6 +407,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       bestScore = me.score;
       saveBestScore(bestScore);
       renderLobbyBest();
+      audio.record();
+    } else {
+      audio.death();
     }
     result.textContent = String(me.score);
     endBest.textContent = String(bestScore);
@@ -716,16 +447,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         ? `Your best is ${bestScore} — one more round to beat it!`
         : 'Gobble those glowing trails and climb the board!';
     }
-    renderAllTimeUi();
-    clearTimeout(allTimeRetryTimer);
-    if (playMode === 'online') {
-      void refreshAllTimeLeaderboard();
-      if (me.score > 0) {
-        allTimeRetryTimer = window.setTimeout(() => {
-          void refreshAllTimeLeaderboard();
-        }, 350);
-      }
-    }
+    leaderboard.schedulePostDeathRefresh(me.score);
   }
 
   function setConnectionBadge(state: 'idle' | 'connecting' | 'retrying' | 'online' | 'offline' | 'disconnected') {
@@ -740,22 +462,6 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     }
   }
 
-  function syncBoost() {
-    boosting = keyBoosting || mouseBoosting || doubleTapBoostId !== null || secondaryPointers.size > 0;
-    stick.classList.toggle('boosting', boosting);
-  }
-
-  function resetInput() {
-    keyBoosting = false;
-    mouseBoosting = false;
-    doubleTapBoostId = null;
-    lastTapTime = 0;
-    secondaryPointers.clear();
-    origin = undefined;
-    stick.hidden = true;
-    syncBoost();
-  }
-
   function update(state: GameState) {
     const me = state.players.find(p => p.id === playerId);
     if (!me) return;
@@ -767,18 +473,27 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       };
     }
     const ranked = state.players.filter(p => p.alive).sort((a, b) => b.score - a.score);
+    const wasAlive = alive;
     if (alive !== me.alive) {
-      resetInput();
-      angle = me.angle;
+      input.reset();
+      input.setAngle(me.angle);
       alive = me.alive;
       if (alive) {
         runRank = 0;
         runTotal = 0;
         runLength = 0;
         bestRankInRun = Infinity;
+        prevScore = me.score;
+        prevPowers = { ...(me.powers ?? { vision: 0, shield: 0, giant: 0, magnet: 0 }) };
         celebratedDeath = false;
         canvas.focus();
       }
+    }
+    if (me.alive && wasAlive) {
+      if (me.score > prevScore) audio.eat();
+      if (POWERS.some(kind => (me.powers?.[kind] ?? 0) > (prevPowers[kind] ?? 0))) audio.powerup();
+      prevScore = me.score;
+      prevPowers = { ...(me.powers ?? { vision: 0, shield: 0, giant: 0, magnet: 0 }) };
     }
     if (me.alive) {
       runRank = ranked.indexOf(me) + 1;
@@ -790,12 +505,15 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       if (!celebratedDeath) {
         celebratedDeath = true;
         renderGameOverCelebration(me);
+        end.hidden = false;
+        respawn.focus();
+      } else {
+        end.hidden = false;
       }
-      end.hidden = false;
     } else {
       end.hidden = true;
     }
-    if (origin) stick.classList.toggle('boosting', Boolean(me.boosting || boosting));
+    if (input.hasOrigin()) stick.classList.toggle('boosting', Boolean(me.boosting || input.isBoosting()));
     const humans = state.players.filter(p => !p.bot).length;
     const bots = state.players.length - humans;
     stats.textContent = alive ? `Score ${me.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}\nLength ${me.length ?? me.body.length}` : `Score ${me.score}`;
@@ -833,15 +551,22 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     }
   }
 
-  function showDisconnect(isRetry: boolean) {
+  function showDisconnect(isRetry: boolean, closeReason = '') {
     playMode = 'disconnected';
     alive = false;
-    resetInput();
+    input.reset();
     end.hidden = true;
     setConnectionBadge('disconnected');
     retryBtn.disabled = false;
     retryBtn.textContent = 'RETRY';
-    if (isRetry) {
+    const lowerReason = closeReason.toLowerCase();
+    if (lowerReason.includes('inactivity') || lowerReason.includes('game over') || lowerReason.includes('timed out')) {
+      disconnectTitle.textContent = 'Session Timed Out';
+      disconnectMsg.textContent = lowerReason.includes('inactivity')
+        ? 'Your session ended due to inactivity. Reconnect to jump back in, or play offline.'
+        : 'Your session timed out on the game over screen. Reconnect to jump back in, or play offline.';
+      offlineBtn.textContent = 'PLAY OFFLINE';
+    } else if (isRetry) {
       disconnectTitle.textContent = 'Still Disconnected';
       disconnectMsg.textContent = 'The server is still unreachable. Check your signal and try again, or play offline.';
       offlineBtn.textContent = 'PLAY OFFLINE';
@@ -885,7 +610,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
 
     offlineTimer = window.setInterval(() => {
       if (!offlineGame || playMode !== 'offline') return;
-      offlineGame.turn(playerId, angle, boosting);
+      offlineGame.turn(playerId, input.getAngle(), input.isBoosting());
       offlineGame.tick();
       update(offlineGame.snapshot());
     }, TICK_MS);
@@ -907,24 +632,26 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     playMode = 'idle';
     nickname = playerId = lastRanking = '';
     alive = false;
+    prevScore = 0;
+    prevPowers = { vision: 0, shield: 0, giant: 0, magnet: 0 };
     runRank = runTotal = runLength = 0;
     bestRankInRun = Infinity;
     celebratedDeath = false;
-    resetInput();
+    input.reset();
     trails.clear();
     render.stop();
     observer?.disconnect();
-    if (serverDialog.open) serverDialog.close();
+    serverPicker.close();
     game.close();
-    name.disabled = serverBtn.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = false;
+    name.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = false;
+    serverPicker.setDisabled(false);
     board.replaceChildren();
     for (const { badge } of badges) badge.textContent = '';
     spawnBadge.textContent = '';
     setConnectionBadge('idle');
     renderLobbyBest();
-    clearTimeout(allTimeRetryTimer);
-    allTimeRetryTimer = 0;
-    void refreshAllTimeLeaderboard();
+    leaderboard.clearPendingRefresh();
+    void leaderboard.refresh();
     stats.textContent = count.textContent = '';
     retryBtn.disabled = false;
     retryBtn.textContent = 'RETRY';
@@ -938,6 +665,8 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     clearInterval(offlineTimer);
     offlineTimer = 0;
     offlineGame = null;
+    trails.clear();
+    lastRanking = '';
     const previousSocket = socket;
     socket = null;
     previousSocket?.close();
@@ -947,7 +676,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     retryBtn.disabled = true;
     retryBtn.textContent = 'RETRYING…';
 
-    const url = new URL('/ws/snake', activeServer().url);
+    const url = new URL('/ws/snake', serverPicker.activeServer().url);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     let current: WebSocket;
     try {
@@ -991,12 +720,12 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         status.textContent = data.message;
       }
     };
-    current.onclose = () => {
+    current.onclose = event => {
       if (socket !== current || playMode === 'offline' || playMode === 'idle') return;
       clearTimeout(connectTimeout);
       connectTimeout = 0;
       socket = null;
-      showDisconnect(isRetry);
+      showDisconnect(isRetry, typeof event?.reason === 'string' ? event.reason : '');
     };
   }
 
@@ -1012,6 +741,8 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (playMode !== 'idle') return;
+    audio.unlock();
+    audio.click();
     if (!name.value.trim()) {
       nickname = 'Guest' + Math.floor(1000 + Math.random() * 9000);
     } else {
@@ -1024,8 +755,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       nickname = validated.name;
     }
     status.textContent = '';
-    if (serverDialog.open) serverDialog.close();
-    name.disabled = serverBtn.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = true;
+    serverPicker.close();
+    name.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = true;
+    serverPicker.setDisabled(true);
     game.showModal();
     observer?.observe(game);
     hasJoinedOnline = false;
@@ -1034,91 +766,24 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     // Repeat the latest intent so a rate-limited packet cannot leave boost latched.
     timer = window.setInterval(() => {
       if (playMode === 'online' && alive && socket?.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({ type: 'turn', angle, boost: boosting }));
+        socket.send(JSON.stringify({ type: 'turn', angle: input.getAngle(), boost: input.isBoosting() }));
       }
     }, TICK_MS);
   });
-  retryBtn.onclick = () => connect(true);
-  offlineBtn.onclick = () => startOffline();
-  leave.onclick = exit;
+  retryBtn.onclick = () => { audio.click(); connect(true); };
+  offlineBtn.onclick = () => { audio.click(); startOffline(); };
+  leave.onclick = () => { audio.click(); exit(); };
   game.oncancel = exit;
-  respawn.onclick = () => {
-    if (playMode === 'offline' && offlineGame) {
-      offlineGame.respawn(playerId);
-      update(offlineGame.snapshot());
-      return;
-    }
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'respawn' }));
-  };
-  game.onkeydown = event => {
-    if (event.key === 'Escape') { event.preventDefault(); exit(); return; }
-    if (!alive) return;
-    const directions = new Map([['ArrowUp', -Math.PI / 2], ['w', -Math.PI / 2], ['ArrowDown', Math.PI / 2],
-      ['s', Math.PI / 2], ['ArrowLeft', Math.PI], ['a', Math.PI], ['ArrowRight', 0], ['d', 0]]);
-    const direction = directions.get(event.key);
-    if (direction !== undefined) { event.preventDefault(); angle = direction; }
-    if (event.code === 'Space' && event.target !== leave) { event.preventDefault(); keyBoosting = true; syncBoost(); }
-  };
-  game.onkeyup = event => {
-    if (event.code === 'Space') { keyBoosting = false; syncBoost(); }
-  };
-  const releasePointer = (event: PointerEvent) => {
-    if (event.pointerType === 'mouse') mouseBoosting = false;
-    if (doubleTapBoostId === event.pointerId) doubleTapBoostId = null;
-    secondaryPointers.delete(event.pointerId);
-    if (origin?.id === event.pointerId) {
-      origin = undefined;
-      stick.hidden = true;
-    }
-    syncBoost();
-  };
-  canvas.onpointerdown = event => {
-    canvas.setPointerCapture(event.pointerId);
-    if (event.pointerType === 'mouse') { mouseBoosting = true; syncBoost(); return; }
-    if (!origin) {
-      const now = performance.now();
-      if (now - lastTapTime <= DOUBLE_TAP_MS) {
-        doubleTapBoostId = event.pointerId;
-        lastTapTime = 0;
-      } else {
-        lastTapTime = now;
-      }
-      origin = { x: event.clientX, y: event.clientY, id: event.pointerId };
-      stick.hidden = false;
-      stick.style.left = origin.x + 'px';
-      stick.style.top = origin.y - canvas.getBoundingClientRect().top + 'px';
-      knob.style.transform = '';
-      syncBoost();
-      return;
-    }
-    if (origin.id !== event.pointerId) {
-      secondaryPointers.add(event.pointerId);
-      syncBoost();
-    }
-  };
-  canvas.onpointermove = event => {
-    if (event.pointerType !== 'mouse' && origin?.id !== event.pointerId) return;
-    const x = event.clientX - (origin?.x ?? canvas.clientWidth / 2);
-    const y = event.clientY - (origin?.y ?? canvas.getBoundingClientRect().top + canvas.clientHeight / 2);
-    const distance = Math.hypot(x, y);
-    if (distance < 4) return;
-    angle = Math.atan2(y, x);
-    const scale = Math.min(1, 34 / distance);
-    knob.style.transform = `translate(${x * scale}px, ${y * scale}px)`;
-  };
-  canvas.onpointerup = releasePointer;
-  canvas.onpointercancel = releasePointer;
-  canvas.onlostpointercapture = releasePointer;
-  window.addEventListener('blur', resetInput);
+  respawn.onclick = triggerRespawn;
   window.addEventListener('offline', handleBrowserOffline);
+
   return () => {
-    probeController?.abort();
-    allTimeController?.abort();
-    clearTimeout(secondProbeTimer);
-    clearTimeout(allTimeRetryTimer);
     clearInterval(animation);
+    serverPicker.destroy();
+    leaderboard.destroy();
+    input.destroy();
+    audio.destroy();
     exit();
-    window.removeEventListener('blur', resetInput);
     window.removeEventListener('offline', handleBrowserOffline);
   };
 }
