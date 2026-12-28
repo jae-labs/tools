@@ -180,11 +180,6 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         <div id="snake-effects"></div>
         <span id="snake-connection" role="status"></span>
       </div>
-      <aside class="snake-ranking">
-        <strong>LEADERBOARD</strong>
-        <span id="snake-count" class="block"></span>
-        <ol id="snake-leaderboard" class="mt-1"></ol>
-      </aside>
       <div id="snake-stick" hidden><span></span></div>
       <div id="snake-end" hidden role="dialog" aria-labelledby="snake-end-headline">
         <div class="snake-end-card">
@@ -210,6 +205,13 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
             </div>
           </div>
           <p id="snake-end-motivation" class="snake-end-motivation"></p>
+          <aside class="snake-ranking" aria-label="Arena ranking">
+            <div class="snake-ranking-head">
+              <strong>ARENA RANKING</strong>
+              <span id="snake-count"></span>
+            </div>
+            <ol id="snake-leaderboard"></ol>
+          </aside>
           <button type="button" id="snake-respawn" class="snake-btn snake-btn-gold snake-end-cta">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4Q5 1 8 3L21 11Q23 12 21 14L8 22Q5 24 5 20Z" fill="currentColor"/></svg>
             PLAY AGAIN
@@ -499,6 +501,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     timers.append(badge);
     return { badge, kind };
   });
+  const spawnBadge = document.createElement('div');
+  spawnBadge.style.color = '#79f8ff';
+  timers.append(spawnBadge);
   const stats = output.querySelector<HTMLElement>('#snake-stats')!;
   const connection = output.querySelector<HTMLElement>('#snake-connection')!;
   const lobbyBest = controls.querySelector<HTMLElement>('#snake-lobby-best')!;
@@ -672,10 +677,16 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       const label = remaining ? `${effects[kind].name} ${Math.ceil(remaining * TICK_MS / 1000)}s` : '';
       if (badge.textContent !== label) badge.textContent = label;
     }
+    const spawnRemaining = alive ? (me.spawning ?? 0) : 0;
+    const spawnLabel = spawnRemaining > 0 ? `Spawn Safe ${Math.ceil(spawnRemaining * TICK_MS / 1000)}s` : '';
+    if (spawnBadge.textContent !== spawnLabel) spawnBadge.textContent = spawnLabel;
     render.update(state, playerId);
-    const top = ranked.slice(0, 5);
-    if (alive && !top.includes(me)) top.push(me);
-    const ranking = JSON.stringify(top.map(p => [p.id, p.score, ranked.indexOf(p), p === me]));
+    const boardPlayers = state.players
+      .filter(p => p.alive || p.id === playerId)
+      .sort((a, b) => b.score - a.score || Number(b.alive) - Number(a.alive));
+    const top = boardPlayers.slice(0, 5);
+    if (!top.includes(me)) top.push(me);
+    const ranking = JSON.stringify(top.map(p => [p.id, p.score, boardPlayers.indexOf(p), p === me]));
     count.textContent = `${humans} ${humans === 1 ? 'player' : 'players'} · ${bots} ${bots === 1 ? 'bot' : 'bots'}`;
     if (ranking === lastRanking) return;
     lastRanking = ranking;
@@ -687,7 +698,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       label.textContent = p.name + (p.bot ? ' [BOT]' : p.id === playerId ? ' (you)' : '');
       label.style.color = p.colour;
       const position = document.createElement('small');
-      position.textContent = String(ranked.indexOf(p) + 1).padStart(2, '0');
+      position.textContent = String(boardPlayers.indexOf(p) + 1).padStart(2, '0');
       row.classList.toggle('self', p === me);
       row.append(position, label, String(p.score));
       board.append(row);
@@ -780,6 +791,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     name.disabled = serverBtn.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = false;
     board.replaceChildren();
     for (const { badge } of badges) badge.textContent = '';
+    spawnBadge.textContent = '';
     setConnectionBadge('idle');
     renderLobbyBest();
     stats.textContent = count.textContent = '';

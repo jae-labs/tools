@@ -15,14 +15,21 @@ export type Timers = Record<Power, number>;
 export type Pickup = Point & { kind: Power };
 export function radius(p: { powers?: Timers; length?: number; boosting?: boolean }) {
   const length = p.length ?? START_LENGTH;
-  const extra = length >= 180 ? 6 : length >= 100 ? 4 : length >= 45 ? 2 : 0;
-  return (RADIUS + extra) * (p.powers?.giant ? 21 / RADIUS : 1) * (p.boosting ? .88 : 1);
+  const extra = length >= 360 ? 13
+    : length >= 220 ? 10
+    : length >= 130 ? 7
+    : length >= 75 ? 4
+    : length >= 36 ? 2
+    : 0;
+  const base = RADIUS + extra;
+  const giant = p.powers?.giant ? Math.min(base * (21 / RADIUS), base + 12) : base;
+  return giant * (p.boosting ? .88 : 1);
 }
 export const orbColours = ['#ffed37', '#00f6ff', '#ff249c', '#47ffbc', '#b469ff', '#ff784c'];
 export const orbColour = (x: number, y: number) => orbColours[(Math.round(x) + Math.round(y)) % orbColours.length];
 export type Snake = {
   id: string; bot: boolean; name: string; colour: string; score: number; alive: boolean;
-  look: number; length: number; trailLength?: number; powers: Timers; angle: number; boosting: boolean; body: Position[];
+  look: number; length: number; trailLength?: number; spawning?: number; powers: Timers; angle: number; boosting: boolean; body: Position[];
 };
 export type GameState = { type: 'state'; obstacles: []; players: Snake[]; food: Position[]; drops: Drop[]; movingFood: [...Drop, fromX: number, fromY: number][]; pickups: Pickup[] };
 

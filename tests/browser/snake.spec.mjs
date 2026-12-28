@@ -102,11 +102,8 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
   expect(await page.evaluate(() => window.joinLook)).toBe(1);
   await expect(page.locator('#snake-boost')).toHaveCount(0);
   await expect(page.locator('#snake-connection')).toContainText('Playing online');
-  await expect(page.locator('#snake-leaderboard')).toContainText('Alice (you)');
-  await expect(page.locator('#snake-leaderboard')).toContainText('Bob');
+  await expect(page.locator('#snake-leaderboard')).toBeHidden();
   await expect(page.locator('#snake-end')).toBeHidden();
-  await expect(page.locator('#snake-count')).toHaveText('2 players · 1 bot');
-  await expect(page.locator('#snake-leaderboard')).toContainText('Flux [BOT]');
   await expect(page.locator('#snake-stats')).toContainText('Rank 2/3');
   expect(await page.evaluate(() => window.snakeNameDrawn)).toBeUndefined();
   await expect(page.locator('#snake-effects')).toContainText('Super Magnet 5s');
@@ -184,6 +181,8 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
 
   await page.evaluate(() => window.snakeSocket.onmessage({ data: JSON.stringify({ type: 'state', food: [], players: [
     { id: 'alice', name: 'Alice', colour: '#00ffff', angle: 0, body: [[1,1]], alive: false, score: 2 },
+    { id: 'bob', name: 'Bob', look: 2, colour: '#ffcd62', angle: 0, body: [[50,100],[42,100],[34,100]], alive: true, score: 1 },
+    { id: 'bot-Flux', bot: true, name: 'Flux', look: 3, colour: '#ff5448', angle: 0, body: [[100,0],[92,0],[84,0]], alive: true, score: 4 },
   ] }) }));
   const gameOver = page.locator('#snake-end');
   await expect(gameOver).toBeVisible();
@@ -193,6 +192,12 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
   await expect(page.locator('#snake-end-best')).toHaveText('2');
   await expect(page.locator('#snake-end-rank')).toHaveText('#2 / 3');
   await expect(page.locator('#snake-end-motivation')).toContainText('high score');
+  await expect(gameOver.locator('#snake-leaderboard')).toBeVisible();
+  await expect(gameOver.locator('#snake-leaderboard')).toContainText('Alice (you)');
+  await expect(gameOver.locator('#snake-leaderboard')).toContainText('Bob');
+  await expect(gameOver.locator('#snake-leaderboard')).toContainText('Flux [BOT]');
+  await expect(gameOver.locator('#snake-count')).toHaveText('2 players · 1 bot');
+  await expect(page.locator('#snake-respawn')).toBeInViewport();
   await expect(page.locator('#snake-game .hero-cta-sm')).toHaveCount(0);
   for (const id of ['#snake-leave', '#snake-respawn', '#snake-retry', '#snake-offline']) {
     await expect(page.locator(id)).toHaveClass(/snake-btn/);
@@ -277,9 +282,9 @@ test('shows disconnect dialog with retry failure feedback and switches to offlin
   await page.getByRole('button', { name: 'PLAY OFFLINE' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('#snake-connection')).toContainText('Playing offline');
-  await expect(page.locator('#snake-leaderboard')).toContainText('Alice (you)');
-  await expect(page.locator('#snake-leaderboard')).toContainText('[BOT]');
+  await expect(page.locator('#snake-leaderboard')).toBeHidden();
   await expect(page.locator('#snake-stats')).toContainText('Score 2');
+  await expect(page.locator('#snake-stats')).toContainText(/Rank \d+\/8/);
 });
 
 test('lists Snakey in the Games category', async ({ context, page, baseURL }) => {

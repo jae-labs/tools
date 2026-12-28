@@ -1,10 +1,11 @@
 import { styleId, suits } from '../src/shared/snake-styles.ts';
 import { describe, expect, it } from 'vitest';
 import { SnakeGame } from '../src/server/games/snake.ts';
+import { SAFE_HEAD_RADIUS, SAFE_SPAWN_RADIUS, SPAWN_GRACE_TICKS } from '../src/shared/snake-engine.ts';
 import { restoreTrail, radius, SIZE, START_LENGTH, MIN_LENGTH, delta } from '../src/shared/snake.ts';
 
 function arena(random = () => .5) {
-  const game = new SnakeGame(random);
+  const game = new SnakeGame(random, 0);
   game.join('a', 'Alice');
   game.join('b', 'Bob');
   const a = game.players.get('a')!, b = game.players.get('b')!;
@@ -253,8 +254,63 @@ describe('multiplayer snake', () => {
     expect(new Set(suits.map(s => s.name)).size).toBeGreaterThanOrEqual(50);
   });
 
-  it('caps thickness independently of length', () => {
-    expect([18,44,45,99,100,179,180,10000].map(length => radius({ length }))).toEqual([13,13,15,15,17,17,19,19]);
+  it('scales thickness with length and caps independently of length', () => {
+    expect([18, 35, 36, 74, 75, 129, 130, 219, 220, 359, 360, 10000].map(length => radius({ length })))
+      .toEqual([13, 13, 15, 15, 17, 17, 20, 20, 23, 23, 26, 26]);
+    expect(radius({ length: 18, powers: { vision: 0, shield: 0, giant: 10, magnet: 0 } })).toBe(21);
+    expect(radius({ length: 500, powers: { vision: 0, shield: 0, giant: 10, magnet: 0 } })).toBe(38);
+  });
+
+  it('spawns new snakes well away from existing players and heads', () => {
+    const game = new SnakeGame(() => 0.5);
+    game.join('a', 'Alice');
+    const a = game.players.get('a')!;
+    a.body = Array.from({ length: START_LENGTH }, (_, i) => ({ x: 1000 - i * 8, y: 1000 }));
+    for (const id of ['b', 'c', 'd']) {
+      expect(game.join(id, id.toUpperCase())).toBe(true);
+      const spawned = game.players.get(id)!;
+      const head = spawned.body[0];
+      for (const [otherId, other] of game.players) {
+        if (otherId === id) continue;
+        const headDist = Math.hypot(delta(head.x - other.body[0].x), delta(head.y - other.body[0].y));
+        expect(headDist).toBeGreaterThanOrEqual(SAFE_HEAD_RADIUS);
+        for (const part of other.body) {
+          const segDist = Math.hypot(delta(head.x - part.x), delta(head.y - part.y));
+          expect(segDist).toBeGreaterThanOrEqual(SAFE_SPAWN_RADIUS);
+        }
+      }
+    }
+  });
+
+  it('keeps newly spawned snakes intangible to collisions until spawn grace expires', () => {
+    const game = new SnakeGame(() => 0.5);
+    game.join('a', 'Alice');
+    game.join('b', 'Bob');
+    expect(game.snapshot().players.every(p => p.spawning === SPAWN_GRACE_TICKS)).toBe(true);
+
+    const a = game.players.get('a')!;
+    const b = game.players.get('b')!;
+    b.spawning = 0;
+
+    // Place spawning snake overlapping an established snake; neither should die.
+    a.body = [{ x: 100, y: 100 }, { x: 92, y: 100 }];
+    b.body = [{ x: 100, y: 100 }, { x: 108, y: 100 }];
+    game.tick();
+    expect(a.alive).toBe(true);
+    expect(b.alive).toBe(true);
+    expect(a.spawning).toBe(SPAWN_GRACE_TICKS - 1);
+
+    // Let grace expire while safely separated, then verify collision resumes.
+    b.body = [{ x: 1000, y: 1000 }];
+    for (let i = 0; i < SPAWN_GRACE_TICKS - 1; i++) game.tick();
+    expect(a.spawning).toBe(0);
+    expect(game.snapshot().players.find(p => p.id === 'a')?.spawning).toBeUndefined();
+
+    a.body = [{ x: 10, y: 10 }];
+    b.body = Array.from({ length: 10 }, (_, i) => ({ x: 100 - i * 8, y: 10 }));
+    game.tick();
+    expect(a.alive).toBe(false);
+    expect(b.alive).toBe(true);
   });
 
   it('wraps on both axes and ignores its own body', () => {
