@@ -300,8 +300,8 @@ export class SnakeGame {
     for (const p of live) {
       if (p.alive) continue;
       if (p.bot) p.cooldown = 50;
-      // Spread rewards from head to tail, including both ends on long trails.
-      const count = Math.min(MAX_DROPS, Math.ceil(p.body.length / 4));
+      // Fresh spawns (score === 0) drop a single orb to discourage suicide-feeding.
+      const count = p.score === 0 ? 1 : Math.min(MAX_DROPS, Math.ceil(p.body.length / 4));
       for (let i = 0; i < count; i++) {
         const part = p.body[Math.round(i * (p.body.length - 1) / Math.max(1, count - 1))];
         this.drops.push({ ...part, id: ++this.nextDrop, colour: p.colour, remaining: DROP_TICKS });
