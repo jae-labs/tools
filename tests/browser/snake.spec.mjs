@@ -185,11 +185,23 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
   await page.evaluate(() => window.snakeSocket.onmessage({ data: JSON.stringify({ type: 'state', food: [], players: [
     { id: 'alice', name: 'Alice', colour: '#00ffff', angle: 0, body: [[1,1]], alive: false, score: 2 },
   ] }) }));
-  await expect(page.getByText('Game over')).toBeVisible();
+  const gameOver = page.locator('#snake-end');
+  await expect(gameOver).toBeVisible();
+  await expect(gameOver).toContainText('Game over');
+  await expect(page.locator('#snake-end-ribbon')).toHaveText('NEW HIGH SCORE!');
+  await expect(page.locator('#snake-result')).toHaveText('2');
+  await expect(page.locator('#snake-end-best')).toHaveText('2');
+  await expect(page.locator('#snake-end-rank')).toHaveText('#2 / 3');
+  await expect(page.locator('#snake-end-motivation')).toContainText('high score');
+  await expect(page.locator('#snake-game .hero-cta-sm')).toHaveCount(0);
+  for (const id of ['#snake-leave', '#snake-respawn', '#snake-retry', '#snake-offline']) {
+    await expect(page.locator(id)).toHaveClass(/snake-btn/);
+  }
   await page.getByRole('button', { name: 'PLAY AGAIN' }).click();
   expect(await page.evaluate(() => window.snakeLastAction)).toBe('respawn');
   await expect(page.locator('#snake-game')).toBeVisible();
   await page.getByRole('button', { name: 'LEAVE ARENA' }).click();
+  await expect(page.locator('#snake-lobby-best')).toHaveText('BEST · 2');
   await expect(nameInput).toBeEnabled();
   await expect(serverBtn).toBeEnabled();
   await expect(page.locator('#snake-join')).toBeVisible();
@@ -244,7 +256,7 @@ test('shows disconnect dialog with retry failure feedback and switches to offlin
   await expect(page.getByRole('button', { name: 'CONTINUE OFFLINE' })).toBeVisible();
   await expect(page.locator('#snake-connection')).toContainText('Disconnected');
 
-  // Make retry fail immediately so user sees still-down message.
+  // Make retry fail immediately so user sees still-unreachable message without "retry again".
   await page.evaluate(() => {
     class FailingSocket {
       readyState = 3;
@@ -256,8 +268,9 @@ test('shows disconnect dialog with retry failure feedback and switches to offlin
   });
   await page.getByRole('button', { name: 'RETRY' }).click();
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Still disconnected');
-  await expect(dialog).toContainText('Server is still down');
+  await expect(dialog).toContainText('Still Disconnected');
+  await expect(dialog).toContainText('still unreachable');
+  await expect(dialog).not.toContainText(/retry again/i);
   await expect(page.getByRole('button', { name: 'PLAY OFFLINE' })).toBeVisible();
 
   // Switch to offline mode and verify game continues locally with bots.
