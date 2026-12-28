@@ -1,11 +1,11 @@
-import { SIZE, RADIUS, ROCK, START_LENGTH, MIN_LENGTH, delta, wrap, type GameState, type Point, type Position } from '../../shared/snake.ts';
+import { SIZE, RADIUS, START_LENGTH, MIN_LENGTH, delta, wrap, type GameState, type Point, type Position } from '../../shared/snake.ts';
 
 const STEP = 8;
 const FOOD_COUNT = 460;
 const MAX_LENGTH = 160;
-const COLOURS = ['#00ffff', '#ff4fa3', '#a78bfa', '#4ade80', '#fb923c', '#60a5fa', '#f472b6', '#c084fc', '#f87171', '#2dd4bf', '#fb7185', '#a3e635'];
+const COLOURS = ['#fff35b', '#00ffff', '#ff4fa3', '#a78bfa', '#4ade80', '#fb923c', '#60a5fa', '#f472b6', '#c084fc', '#f87171', '#2dd4bf', '#fb7185', '#a3e635'];
 type Player = {
-  id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
+  bot: boolean; cooldown: number; id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
   angle: number; target: number; boosting: boolean; boostTicks: number; length: number;
 };
 const near = (a: Point, b: Point, radius: number) =>
@@ -15,20 +15,13 @@ const pack = ({ x, y }: Point): Position => [Math.round(x), Math.round(y)];
 export class SnakeGame {
   players = new Map<string, Player>();
   food: Point[] = [];
-  obstacles = [[8,8],[20,6],[34,9],[12,22],[28,22],[6,36],[22,36],[37,36]]
-    .map(([x, y]) => ({ x: x * 60, y: y * 60 }));
-
   constructor(private random: () => number = Math.random) { this.refill(); }
-
-  private blocked(point: Point) {
-    return this.obstacles.some(rock => near(rock, point, ROCK + RADIUS));
-  }
 
   private refill() {
     // Limit attempts even when the random source repeats.
     for (let i = 0; i < FOOD_COUNT * 2 && this.food.length < FOOD_COUNT; i++) {
       const point = { x: this.random() * SIZE, y: this.random() * SIZE };
-      if (!this.blocked(point) && !this.food.some(f => near(f, point, 12))) this.food.push(point);
+      if (!this.food.some(f => near(f, point, 12))) this.food.push(point);
     }
   }
 
@@ -40,24 +33,65 @@ export class SnakeGame {
       const x = index % 30 * 96, y = Math.floor(index / 30) * 96;
       // Clear the entire starting trail plus a second of forward travel.
       const inLane = (point: Point) => Math.abs(delta(point.y - y)) < 60 && Math.abs(delta(point.x - x)) < 220;
-      if (this.obstacles.some(inLane) || live.some(p => p.body.some(inLane))) continue;
+      if (live.some(p => p.body.some(inLane))) continue;
       const body = Array.from({ length: START_LENGTH }, (_, j) => ({ x: wrap(x - STEP * j), y }));
       this.food = this.food.filter(f => !body.some(part => near(part, f, RADIUS + 5)));
       return { body, angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boosting: false, boostTicks: 0 };
     }
   }
 
-  join(id: string, name: string): boolean {
+  join(id: string, name: string, bot = false): boolean {
     if (this.players.has(id)) return false;
     const spawn = this.spawn();
     if (!spawn) return false;
     const used = new Set([...this.players.values()].map(player => player.colour));
     const colour = COLOURS.find(candidate => !used.has(candidate)) ?? COLOURS[this.players.size % COLOURS.length];
-    this.players.set(id, { id, name, colour, ...spawn });
+    this.players.set(id, { id, name, colour, bot, cooldown: 0, ...spawn });
     return true;
   }
 
-  leave(id: string) { this.players.delete(id); }
+  addBots() {
+    for (const name of ['Flux', 'Nova', 'Pixel', 'Orbit', 'Echo', 'Prism', 'Volt']) {
+      this.join('bot-' + name, name, true);
+    }
+  }
+
+  leave(id: string) {
+    this.players.delete(id);
+    // Let the socket host stop its timer when the last human leaves.
+    if (![...this.players.values()].some(p => !p.bot)) this.players.clear();
+  }
+
+  private steerBot(p: Player, live: Player[]) {
+    // Give each rival a reaction delay between steering decisions.
+    if (p.cooldown > 0) { p.cooldown--; return; }
+    p.cooldown = 5 + Math.floor(this.random() * 5);
+    const head = p.body[0];
+    const dx = Math.cos(p.angle), dy = Math.sin(p.angle);
+    let best = Infinity, target = p.angle;
+    for (const food of this.food) {
+      const x = delta(food.x - head.x), y = delta(food.y - head.y);
+      const distance = Math.hypot(x, y);
+      // Prefer reachable food ahead over tight circles around missed orbs.
+      const cost = distance - .55 * (x * dx + y * dy) + (distance < 55 && x * dx + y * dy < 35 ? 120 : 0);
+      if (cost < best) { best = cost; target = Math.atan2(y, x); }
+    }
+    // Wander between feeding runs so bots leave nearby orbs for players.
+    if (this.random() > .35) target = p.angle + (this.random() - .5) * 1.8;
+    let danger = 130;
+    for (const other of live) {
+      if (other === p) continue;
+      for (const part of other.body) {
+        const x = delta(part.x - head.x), y = delta(part.y - head.y);
+        const ahead = x * dx + y * dy;
+        const side = y * dx - x * dy;
+        if (ahead <= 0 || ahead >= danger || Math.abs(side) > RADIUS * 3) continue;
+        danger = ahead;
+        target = p.angle + (side < 0 ? 1.3 : -1.3);
+      }
+    }
+    this.turn(p.id, target, danger === 130 && p.length > 32 && best > 60 && Math.cos(target - p.angle) > .95);
+  }
 
   turn(id: string, angle: unknown, boost: unknown) {
     const p = this.players.get(id);
@@ -68,11 +102,15 @@ export class SnakeGame {
 
   respawn(id: string) {
     const p = this.players.get(id);
-    if (p && !p.alive) Object.assign(p, this.spawn());
+    if (p && !p.alive) Object.assign(p, this.spawn(), { cooldown: 0 });
   }
 
   tick() {
+    for (const p of this.players.values()) {
+      if (p.bot && !p.alive && --p.cooldown <= 0) this.respawn(p.id);
+    }
     const live = [...this.players.values()].filter(p => p.alive);
+    for (const p of live) if (p.bot) this.steerBot(p, live);
     for (const p of live) {
       const diff = p.target - p.angle;
       p.angle += Math.max(-0.3, Math.min(0.3, Math.atan2(Math.sin(diff), Math.cos(diff))));
@@ -90,7 +128,7 @@ export class SnakeGame {
     // Resolve every impact against the same frame before scattering food.
     for (const p of live) {
       const head = p.body[0];
-      p.alive = !this.blocked(head) && !live.some(other =>
+      p.alive = !live.some(other =>
         other !== p && other.body.some(part => near(head, part, RADIUS * 2)));
     }
     for (const p of live) {
@@ -104,10 +142,11 @@ export class SnakeGame {
     }
     for (const p of live) {
       if (p.alive) continue;
+      if (p.bot) p.cooldown = 50;
       for (let i = 0; i < p.body.length && this.food.length < FOOD_COUNT * 2; i += 2) {
         const part = p.body[i];
         const drop = { x: wrap(part.x + this.random() * 44 - 22), y: wrap(part.y + this.random() * 44 - 22) };
-        if (!this.blocked(drop)) this.food.push(drop);
+        this.food.push(drop);
       }
     }
     this.refill();
@@ -128,8 +167,9 @@ export class SnakeGame {
   }
 
   snapshot(): GameState {
-    return { type: 'state', food: this.food.map(pack), obstacles: this.obstacles.map(pack),
-      players: [...this.players.values()].map(({ id, name, colour, alive, score, angle, boosting, body }) =>
-        ({ id, name, colour, alive, score, angle, boosting, body: alive ? body.map(pack) : [pack(body[0])] })) };
+    // Older open tabs iterate this field until they refresh.
+    return { type: 'state', obstacles: [], food: this.food.map(pack),
+      players: [...this.players.values()].map(({ id, bot, name, colour, alive, score, angle, boosting, body }) =>
+        ({ id, bot, name, colour, alive, score, angle, boosting, body: alive ? body.map(pack) : [pack(body[0])] })) };
   }
 }

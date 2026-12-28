@@ -25,7 +25,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     <div id="snake-overlay" class="rounded-xl border border-cyan-400/30 bg-black/50 p-5 text-sm leading-relaxed text-gray-300">
       <strong class="font-fira text-cyan-300">HOW TO PLAY</strong>
       <p class="mt-2">Point, drag or use WASD / arrows to steer. Hold Boost, Space or the mouse button to trade length for speed.</p>
-      <p>Eat glowing orbs. Avoid red hazards and other snakes. Edges wrap around.</p>
+      <p>Eat glowing orbs. Dodge other players and computer-controlled snakes. Edges wrap around.</p>
       <p class="mt-3 text-xs text-gray-400">Choose the same region as friends. Each server instance hosts its own arena.</p>
       <p id="snake-status" role="status" class="mt-2 text-yellow-300"></p>
     </div>
@@ -104,12 +104,15 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     end.hidden = alive;
     if (!alive) result.textContent = `Score · ${me.score}`;
     boost.classList.toggle('active', me.boosting);
-    stats.textContent = alive ? `Score ${me.score} · ${me.body.length} links` : `Score ${me.score}`;
+    const ranked = state.players.filter(p => p.alive).sort((a, b) => b.score - a.score);
+    const humans = state.players.filter(p => !p.bot).length;
+    const bots = state.players.length - humans;
+    stats.textContent = alive ? `Score ${me.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}` : `Score ${me.score}`;
     stats.style.color = me.colour;
     render.update(state, playerId);
-    const top = [...state.players].sort((a, b) => b.score - a.score).slice(0, 5);
+    const top = ranked.slice(0, 5);
     const ranking = JSON.stringify(top.map(p => [p.id, p.score, p.alive]));
-    count.textContent = `${state.players.length} ${state.players.length === 1 ? 'player' : 'players'}`;
+    count.textContent = `${humans} ${humans === 1 ? 'player' : 'players'} · ${bots} ${bots === 1 ? 'bot' : 'bots'}`;
     if (ranking === lastRanking) return;
     lastRanking = ranking;
     board.replaceChildren();
@@ -117,7 +120,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       const row = document.createElement('li');
       const label = document.createElement('span');
       label.className = 'truncate';
-      label.textContent = p.name + (p.id === playerId ? ' (you)' : '') + (p.alive ? '' : ' ×');
+      label.textContent = p.name + (p.bot ? ' [BOT]' : p.id === playerId ? ' (you)' : '');
       label.style.color = p.colour;
       row.append(label, String(p.score));
       board.append(row);
