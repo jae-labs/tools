@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { SnakeGame } from '../src/server/games/snake.ts';
 import { SIZE, START_LENGTH, MIN_LENGTH, delta } from '../src/shared/snake.ts';
 
-function arena() {
-  const game = new SnakeGame(() => .5);
+function arena(random = () => .5) {
+  const game = new SnakeGame(random);
   game.join('a', 'Alice');
   game.join('b', 'Bob');
   const a = game.players.get('a')!, b = game.players.get('b')!;
@@ -16,12 +16,45 @@ describe('multiplayer snake', () => {
     expect(game.join('a', 'Carol')).toBe(false);
     expect(game.snapshot().players.map(p => p.name)).toEqual(['Alice', 'Bob']);
     expect(a.colour).not.toBe(b.colour);
-    const points = [...a.body, ...b.body, ...game.food, ...game.obstacles];
-    expect(new Set(points.map(p => JSON.stringify(p))).size).toBe(START_LENGTH * 2 + game.food.length + game.obstacles.length);
+    const points = [...a.body, ...b.body, ...game.food];
+    expect(new Set(points.map(p => JSON.stringify(p))).size).toBe(START_LENGTH * 2 + game.food.length);
     game.leave('a');
     expect(game.snapshot().players.map(p => p.name)).toEqual(['Bob']);
     game.join('c', 'Carol');
     expect(game.players.get('c')!.colour).toBe(a.colour);
+  });
+
+  it('runs one shared bot roster until the last human leaves', () => {
+    const { game } = arena();
+    game.addBots();
+    game.addBots();
+    expect(game.snapshot().obstacles).toEqual([]);
+    expect(game.snapshot().players.filter(p => p.bot)).toHaveLength(7);
+    game.leave('a');
+    expect(game.players.size).toBe(8);
+    game.leave('b');
+    expect(game.players.size).toBe(0);
+  });
+
+  it('steers bots toward food across a seam, dodges trails and respawns after a crash', () => {
+    const { game, a, b } = arena(() => .25);
+    a.bot = true;
+    a.body = [{ x: SIZE - 20, y: 30 }];
+    game.food = [{ x: 90, y: 90 }];
+    game.tick();
+    expect(a.angle).toBeCloseTo(.3);
+    b.body = [{ x: 40, y: 60 }];
+    a.cooldown = 0;
+    game.tick();
+    expect(a.angle).toBeCloseTo(0);
+    b.body = [{ ...a.body[0] }];
+    game.tick();
+    expect(a.alive).toBe(false);
+    for (let i = 0; i < 49; i++) game.tick();
+    expect(a.alive).toBe(false);
+    game.tick();
+    expect(a.alive).toBe(true);
+    expect(a.score).toBe(0);
   });
 
   it('publishes food on changes, join and periodic resync', () => {
@@ -38,7 +71,6 @@ describe('multiplayer snake', () => {
   it('turns gradually, rejects invalid inputs and bounds the boost cost', () => {
     const { game, a } = arena();
     game.leave('b');
-    game.obstacles = [];
     game.turn('a', NaN, true);
     game.turn('a', 'left', true);
     game.turn('a', 1, 'true');
@@ -62,7 +94,7 @@ describe('multiplayer snake', () => {
     game.tick(); game.tick(); game.tick();
     expect(a.score).toBe(1);
     expect(a.body.length).toBe(START_LENGTH + 2);
-    game.obstacles = [{ x: x + 68, y }];
+    game.players.get('b')!.body = [{ x: x + 50, y }, { x: x + 42, y }];
     game.tick();
     expect(a.alive).toBe(false);
     expect(game.food.length).toBeGreaterThan(1);

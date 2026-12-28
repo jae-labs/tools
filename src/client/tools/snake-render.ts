@@ -1,10 +1,47 @@
-import { SIZE, RADIUS, ROCK, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { SIZE, RADIUS, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
 
 const sparks = ['#ffda48', '#25efff', '#ff56ac', '#8effac', '#b08cff', '#ff9858'];
 const tau = Math.PI * 2;
 
+// A seamless tile in world coordinates keeps the mesh aligned at both wrap seams.
+function arenaTile(ctx: CanvasRenderingContext2D) {
+  const tile = document.createElement('canvas');
+  tile.width = 480;
+  tile.height = 288;
+  const g = tile.getContext('2d')!;
+  g.scale(2, 2);
+  g.fillStyle = '#081331';
+  g.fillRect(0, 0, 240, 144);
+  for (let y = 0; y < 144; y += 4) {
+    for (let x = 0; x < 240; x += 4) {
+      g.fillStyle = (x + y) % 12 ? '#638efe21' : '#89b6ff33';
+      g.beginPath();
+      g.arc(x + 1 + y % 8 / 2, y + 2, .95, 0, tau);
+      g.fill();
+    }
+  }
+  g.lineCap = 'round';
+  g.lineWidth = 2.4;
+  g.setLineDash([.2, 4]);
+  g.strokeStyle = '#86bfff66';
+  for (let col = -1; col <= 2; col++) {
+    for (let row = -1; row <= 1; row++) {
+      const x = col * 120, y = row * 144 + Math.abs(col % 2) * 72;
+      g.beginPath();
+      g.moveTo(x - 80, y); g.lineTo(x - 40, y - 72);
+      g.lineTo(x + 40, y - 72); g.lineTo(x + 80, y);
+      g.stroke();
+    }
+  }
+  const pattern = ctx.createPattern(tile, 'repeat')!;
+  pattern.setTransform(new DOMMatrix().scale(.5));
+  return pattern;
+}
+
 export function createRenderer(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!;
+  const mesh = arenaTile(ctx);
+  const bursts: { point: Position; colour: string; start: number; death: boolean }[] = [];
   let previous: GameState | undefined;
   let state: GameState | undefined;
   let received = 0;
@@ -41,71 +78,89 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     const me = players.find(p => p.id === playerId);
     if (!me) return;
     const [cx, cy] = me.body[0];
-    const scale = Math.min(1.35, Math.max(.83, Math.min(w, h) / 720), 2600 / Math.max(w, h));
+    const scale = Math.min(1.35, Math.max(.68, Math.min(w, h) / 840), 2600 / Math.max(w, h));
     const halfW = w / scale / 2, halfH = h / scale / 2;
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, w * dpr / 2, h * dpr / 2);
+    ctx.save();
+    ctx.translate(-cx, -cy);
+    ctx.fillStyle = mesh;
+    ctx.fillRect(cx - halfW, cy - halfH, halfW * 2, halfH * 2);
+    ctx.restore();
     const fog = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.hypot(halfW, halfH));
-    fog.addColorStop(0, '#0b2031');
-    fog.addColorStop(1, '#030512');
+    fog.addColorStop(0, '#284e9822');
+    fog.addColorStop(1, '#01061b88');
     ctx.fillStyle = fog;
     ctx.fillRect(-halfW, -halfH, halfW * 2, halfH * 2);
-    ctx.strokeStyle = '#51cfff12';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = -cx % 60 - Math.ceil(halfW / 60) * 60; x < halfW; x += 60) {
-      ctx.moveTo(x, -halfH); ctx.lineTo(x, halfH);
-    }
-    for (let y = -cy % 60 - Math.ceil(halfH / 60) * 60; y < halfH; y += 60) {
-      ctx.moveTo(-halfW, y); ctx.lineTo(halfW, y);
-    }
-    ctx.stroke();
     for (const [a, b] of state.food) {
       const x = delta(a - cx), y = delta(b - cy);
       if (Math.abs(x) > halfW + 20 || Math.abs(y) > halfH + 20) continue;
       const colour = sparks[(a + b) % sparks.length];
-      const r = 4.5 + Math.sin(now / 310 + a) * .8;
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
-      glow.addColorStop(0, colour + 'aa'); glow.addColorStop(1, colour + '00');
-      dot(x, y, r * 4, glow); dot(x, y, r, colour); dot(x - 1, y - 1, r * .42, '#ffffffcc');
-    }
-    for (const [a, b] of state.obstacles) {
-      const x = delta(a - cx), y = delta(b - cy);
-      dot(x, y, ROCK + 6, '#ff446622'); dot(x, y, ROCK, '#ff526e'); dot(x, y, ROCK - 3, '#301327');
-      ctx.strokeStyle = '#ff8498'; ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(x - 9, y - 9); ctx.lineTo(x + 9, y + 9);
-      ctx.moveTo(x - 9, y + 9); ctx.lineTo(x + 9, y - 9); ctx.stroke();
+      const r = 4.4 + (a % 4) + Math.sin(now / 310 + a) * .65;
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 2.6);
+      glow.addColorStop(0, colour + '99'); glow.addColorStop(1, colour + '00');
+      dot(x, y, r * 2.6, glow); dot(x, y, r, colour); dot(x - .6, y - .8, r * .69, '#ffffff99');
     }
     for (const p of players) {
       if (!p.alive) continue;
       const { colour, body } = p;
-      for (let i = body.length - 1; i >= 0; i--) {
+      const trail = new Path2D();
+      let lastX = Infinity, lastY = Infinity;
+      for (const [a, b] of body) {
+        const x = delta(a - cx), y = delta(b - cy);
+        // Never join the two distant sides of the camera across a seam.
+        if (Math.abs(x - lastX) > SIZE / 2 || Math.abs(y - lastY) > SIZE / 2) trail.moveTo(x, y);
+        else trail.lineTo(x, y);
+        lastX = x; lastY = y;
+      }
+      ctx.lineCap = ctx.lineJoin = 'round';
+      const stroke = (width: number, ink: string) => {
+        ctx.lineWidth = width; ctx.strokeStyle = ink; ctx.stroke(trail);
+      };
+      stroke(RADIUS * (p.boosting ? 3.2 : 2.5), colour + (p.boosting ? '44' : '18'));
+      stroke(RADIUS * 2, colour);
+      stroke(RADIUS * 2 - 4, '#030516');
+      for (let i = 2; i < body.length; i++) {
         const x = delta(body[i][0] - cx), y = delta(body[i][1] - cy);
-        if (Math.abs(x) > halfW + 32 || Math.abs(y) > halfH + 32) continue;
-        const r = RADIUS * Math.min(1, .4 + (body.length - i) / 7);
-        dot(x, y, r * (p.boosting ? 2 : 1.45), colour + (p.boosting ? '33' : '12'));
-        const skin = ctx.createRadialGradient(x - r * .28, y - r * .4, 0, x, y, r);
-        skin.addColorStop(0, '#eaffff'); skin.addColorStop(.35, colour);
-        skin.addColorStop(1, '#071132');
-        dot(x, y, r, skin);
-        if (i % 4 === 2) dot(x, y, r * .95, '#03072733');
+        const r = 3.3 + .5 * Math.sin(now / 110 - i / 2);
+        dot(x, y, r, colour);
+        if (p.boosting) dot(x, y, r * .68, '#fff');
       }
       ctx.save();
       ctx.translate(delta(body[0][0] - cx), delta(body[0][1] - cy));
       ctx.rotate(p.angle);
-      dot(0, 0, RADIUS + 1, colour);
-      for (const side of [-1, 1]) {
-        dot(4, side * 6, 5, '#fff'); dot(6, side * 6, 3.2, '#061025'); dot(7, side * 6 - 1, 1, '#fff');
+      dot(0, 0, RADIUS, colour);
+      dot(0, 0, RADIUS - 2, '#030516');
+      for (const side of [-1, 1]) dot(4, side * 4, 2.45, colour);
+      if (p === me) {
+        const tip = p.boosting ? 47 : 33;
+        const beam = ctx.createLinearGradient(14, 0, tip, 0);
+        beam.addColorStop(0, '#67fbff'); beam.addColorStop(1, '#00baff00');
+        ctx.fillStyle = beam;
+        ctx.beginPath(); ctx.moveTo(15, -3); ctx.lineTo(tip, 0); ctx.lineTo(15, 3); ctx.fill();
       }
       ctx.restore();
     }
+    for (let i = bursts.length - 1; i >= 0; i--) {
+      const { point, colour, start, death } = bursts[i];
+      const age = Math.max(0, now - start) / (death ? 600 : 300);
+      if (age >= 1) { bursts.splice(i, 1); continue; }
+      const x = delta(point[0] - cx), y = delta(point[1] - cy);
+      ctx.globalAlpha = 1 - age;
+      dot(x, y, (death ? 34 : 12) * (1 - age), '#fff');
+      for (let j = 0; j < 10; j++) {
+        const reach = (death ? 82 : 28) * Math.sqrt(age) * (.7 + .3 * (j % 2));
+        dot(x + Math.cos(j * 2.4) * reach, y + Math.sin(j * 2.4) * reach, (1 - age) * 5, colour);
+      }
+    }
+    ctx.globalAlpha = 1;
 
-    const size = Math.min(138, w * .23, h * .22);
+    const size = Math.min(130, w * .22, h * .22);
     ctx.setTransform(dpr, 0, 0, dpr, 16 * dpr, (h - size - 24) * dpr);
-    ctx.fillStyle = '#020614cc'; ctx.fillRect(0, 0, size, size);
-    ctx.lineWidth = 1; ctx.strokeStyle = '#41f9ff66'; ctx.strokeRect(0, 0, size, size);
-    const ratio = size / SIZE;
-    for (const [x, y] of state.obstacles) dot(x * ratio, y * ratio, 1.8, '#ff526e');
+    ctx.fillStyle = '#02061488';
+    ctx.lineWidth = 1.4; ctx.strokeStyle = '#82cfffaa';
+    ctx.beginPath(); ctx.roundRect(0, 0, size, size, 14); ctx.fill(); ctx.stroke();
+    const ratio = (size - 12) / SIZE;
+    ctx.translate(6, 6);
     for (const p of players) {
       if (!p.alive) continue;
       const [x, y] = p.body[0];
@@ -120,10 +175,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       previous = state;
       state = next;
       received = performance.now();
+      for (const p of next.players) {
+        const before = previous?.players.find(old => old.id === p.id);
+        if (!before?.alive || (p.alive && (p.id !== id || p.score <= before.score))) continue;
+        bursts.push({ point: p.body[0], colour: p.colour, start: received, death: !p.alive });
+      }
       if (!frame) frame = requestAnimationFrame(paint);
     },
     stop() {
       cancelAnimationFrame(frame);
+      bursts.length = 0;
       frame = 0;
       previous = state = undefined;
     },
