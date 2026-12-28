@@ -364,6 +364,47 @@ test('shows timeout-aware disconnect copy when server closes for inactivity', as
   await expect(dialog).not.toContainText('Check your signal');
 });
 
+test('stores and displays score when leaving arena while alive (online and offline)', async ({ context, page, baseURL }) => {
+  await installRoutes(context, baseURL);
+  await installMockSnakeSocket(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#snake');
+  await page.getByLabel('Player name').fill('Alice');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('#snake-connection')).toContainText('Playing online');
+  await expect(page.locator('#snake-stats')).toContainText('Score 2');
+
+  await page.getByRole('button', { name: 'LEAVE ARENA' }).click();
+  expect(await page.evaluate(() => window.snakeLastAction)).toBe('leave');
+  await expect(page.locator('#snake-lobby-best')).toHaveText('BEST · 2');
+  expect(await page.evaluate(() => localStorage.getItem('snakey-best'))).toBe('2');
+
+  const lastRun = page.locator('#snake-last-run');
+  await expect(lastRun).toBeVisible();
+  await expect(page.locator('#snake-last-run-title')).toHaveText('NEW HIGH SCORE!');
+  await expect(page.locator('#snake-last-run-score')).toHaveText('2');
+  await expect(page.locator('#snake-last-run-badge')).toContainText('Saved');
+  await expect(page.locator('#snake-last-run-rank')).toHaveText('Rank #2/3');
+
+  // Also verify leaving an offline run stores local best and shows Offline · Local best badge.
+  await page.evaluate(() => {
+    class FailingSocket {
+      readyState = 3;
+      constructor() { queueMicrotask(() => this.onclose?.()); }
+      send() {}
+      close() {}
+    }
+    window.WebSocket = FailingSocket;
+  });
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('#snake-disconnect')).toBeVisible();
+  await page.getByRole('button', { name: 'PLAY OFFLINE' }).click();
+  await expect(page.locator('#snake-connection')).toContainText('Playing offline');
+  await page.getByRole('button', { name: 'LEAVE ARENA' }).click();
+  await expect(lastRun).toBeVisible();
+  await expect(page.locator('#snake-last-run-badge')).toContainText('Offline · Local best');
+});
+
 test('lists Snakey in the Games category', async ({ context, page, baseURL }) => {
   await installRoutes(context, baseURL);
   await page.goto('/');

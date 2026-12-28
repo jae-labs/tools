@@ -102,6 +102,23 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
           Play
         </button>
         <p id="snake-status" role="status"></p>
+        <section id="snake-last-run" class="snake-last-run" hidden role="status" aria-live="polite" aria-label="Last run summary">
+          <div class="snake-last-run-head">
+            <strong id="snake-last-run-title">LAST RUN</strong>
+            <span id="snake-last-run-badge" class="snake-alltime-badge"></span>
+          </div>
+          <div class="snake-last-run-body">
+            <div class="snake-last-run-score">
+              <span>Score</span>
+              <strong id="snake-last-run-score">0</strong>
+            </div>
+            <div class="snake-last-run-meta">
+              <span id="snake-last-run-best"></span>
+              <span id="snake-last-run-rank"></span>
+              <span id="snake-last-run-length"></span>
+            </div>
+          </div>
+        </section>
         <details id="snake-alltime-details" class="snake-guide">
           <summary>All-time ranking</summary>
           <div class="snake-alltime-drawer">
@@ -268,6 +285,13 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   const stats = output.querySelector<HTMLElement>('#snake-stats')!;
   const connection = output.querySelector<HTMLElement>('#snake-connection')!;
   const lobbyBest = controls.querySelector<HTMLElement>('#snake-lobby-best')!;
+  const lastRunEl = controls.querySelector<HTMLElement>('#snake-last-run')!;
+  const lastRunTitle = controls.querySelector<HTMLElement>('#snake-last-run-title')!;
+  const lastRunBadge = controls.querySelector<HTMLElement>('#snake-last-run-badge')!;
+  const lastRunScoreEl = controls.querySelector<HTMLElement>('#snake-last-run-score')!;
+  const lastRunBestEl = controls.querySelector<HTMLElement>('#snake-last-run-best')!;
+  const lastRunRankEl = controls.querySelector<HTMLElement>('#snake-last-run-rank')!;
+  const lastRunLengthEl = controls.querySelector<HTMLElement>('#snake-last-run-length')!;
   const end = output.querySelector<HTMLElement>('#snake-end')!;
   const endCard = end.querySelector<HTMLElement>('.snake-end-card')!;
   const endRibbon = output.querySelector<HTMLElement>('#snake-end-ribbon')!;
@@ -296,7 +320,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   let prevScore = 0;
   let prevPowers: Timers = { vision: 0, shield: 0, giant: 0, magnet: 0 };
   let bestScore = readBestScore();
-  let runRank = 0, runTotal = 0, runLength = 0, bestRankInRun = Infinity;
+  let runScore = 0, runRank = 0, runTotal = 0, runLength = 0, bestRankInRun = Infinity;
+  let hadRun = false;
+  let lastRunWasNewBest = false;
   let celebratedDeath = false;
   let playMode: 'idle' | 'connecting' | 'online' | 'offline' | 'disconnected' = 'idle';
   let hasJoinedOnline = false;
@@ -374,7 +400,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     leaveButton: leave,
     isAlive: () => alive,
     isGameOverVisible: () => !end.hidden,
-    onExit: () => exit(),
+    onExit: () => exit(true),
     onRespawn: triggerRespawn,
     onUserGesture: () => audio.unlock(),
   });
@@ -400,13 +426,50 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   }
   renderLobbyBest();
 
-  function renderGameOverCelebration(me: Snake) {
+  function commitBestScore(score: number): { isNewBest: boolean; prevBest: number } {
     const prevBest = bestScore;
-    const isNewBest = me.score > prevBest && me.score > 0;
+    const isNewBest = score > prevBest && score > 0;
     if (isNewBest) {
-      bestScore = me.score;
+      bestScore = score;
       saveBestScore(bestScore);
       renderLobbyBest();
+    }
+    return { isNewBest, prevBest };
+  }
+
+  function renderLastRunSummary(summary: {
+    score: number;
+    rank: number;
+    total: number;
+    length: number;
+    isNewBest: boolean;
+    wasOnline: boolean;
+  }) {
+    lastRunEl.classList.toggle('is-record', summary.isNewBest);
+    lastRunTitle.textContent = summary.isNewBest ? 'NEW HIGH SCORE!' : 'LAST RUN';
+    lastRunScoreEl.textContent = String(summary.score);
+    lastRunBestEl.textContent = `Best ${bestScore}`;
+    lastRunRankEl.textContent = summary.rank > 0 ? `Rank #${summary.rank}/${summary.total}` : '';
+    lastRunRankEl.hidden = summary.rank <= 0;
+    lastRunLengthEl.textContent = summary.length > 0 ? `Length ${summary.length}` : '';
+    lastRunLengthEl.hidden = summary.length <= 0;
+    lastRunBadge.classList.remove('is-online', 'is-offline');
+    if (summary.wasOnline && summary.score > 0) {
+      lastRunBadge.textContent = `${serverPicker.activeServer().code} · Saved`;
+      lastRunBadge.classList.add('is-online');
+    } else if (summary.wasOnline) {
+      lastRunBadge.textContent = 'Score 0 · Not saved';
+    } else {
+      lastRunBadge.textContent = 'Offline · Local best';
+      lastRunBadge.classList.add('is-offline');
+    }
+    lastRunEl.hidden = false;
+  }
+
+  function renderGameOverCelebration(me: Snake) {
+    const { isNewBest, prevBest } = commitBestScore(me.score);
+    lastRunWasNewBest = isNewBest;
+    if (isNewBest) {
       audio.record();
     } else {
       audio.death();
@@ -465,6 +528,8 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   function update(state: GameState) {
     const me = state.players.find(p => p.id === playerId);
     if (!me) return;
+    hadRun = true;
+    runScore = me.score;
     if (playMode === 'online' && me.alive) {
       lastOnlinePlayer = {
         ...me,
@@ -479,12 +544,14 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       input.setAngle(me.angle);
       alive = me.alive;
       if (alive) {
+        runScore = me.score;
         runRank = 0;
         runTotal = 0;
-        runLength = 0;
+        runLength = me.length ?? me.body.length;
         bestRankInRun = Infinity;
         prevScore = me.score;
         prevPowers = { ...(me.powers ?? { vision: 0, shield: 0, giant: 0, magnet: 0 }) };
+        lastRunWasNewBest = false;
         celebratedDeath = false;
         canvas.focus();
       }
@@ -616,7 +683,16 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     }, TICK_MS);
   }
 
-  function exit() {
+  function exit(showSummary = true) {
+    const shouldSummarize = showSummary && hadRun;
+    const wasOnline = playMode === 'online' || (playMode === 'disconnected' && hasJoinedOnline);
+    const finalScore = runScore;
+    const finalRank = runRank;
+    const finalTotal = runTotal;
+    const finalLength = runLength;
+    let isNewBest = lastRunWasNewBest;
+    const alreadyCelebrated = celebratedDeath;
+
     clearTimeout(connectTimeout);
     connectTimeout = 0;
     clearInterval(timer);
@@ -625,7 +701,31 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     offlineTimer = 0;
     const current = socket;
     socket = null;
+    if (wasOnline && current?.readyState === WebSocket.OPEN && finalScore > 0) {
+      try {
+        current.send(JSON.stringify({ type: 'leave' }));
+      } catch {
+        // Ignore send failures on already-closing sockets; server close hook also persists.
+      }
+    }
     current?.close();
+    if (shouldSummarize) {
+      if (!alreadyCelebrated) {
+        const { isNewBest: beatBest } = commitBestScore(finalScore);
+        if (beatBest) {
+          isNewBest = true;
+          audio.record();
+        }
+      }
+      renderLastRunSummary({
+        score: finalScore,
+        rank: finalRank,
+        total: finalTotal,
+        length: finalLength,
+        isNewBest,
+        wasOnline,
+      });
+    }
     offlineGame = null;
     lastOnlinePlayer = null;
     hasJoinedOnline = false;
@@ -634,7 +734,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     alive = false;
     prevScore = 0;
     prevPowers = { vision: 0, shield: 0, giant: 0, magnet: 0 };
-    runRank = runTotal = runLength = 0;
+    runScore = runRank = runTotal = runLength = 0;
+    hadRun = false;
+    lastRunWasNewBest = false;
     bestRankInRun = Infinity;
     celebratedDeath = false;
     input.reset();
@@ -650,8 +752,12 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     spawnBadge.textContent = '';
     setConnectionBadge('idle');
     renderLobbyBest();
-    leaderboard.clearPendingRefresh();
-    void leaderboard.refresh();
+    if (shouldSummarize && wasOnline && finalScore > 0) {
+      leaderboard.schedulePostLeaveRefresh(finalScore, true);
+    } else {
+      leaderboard.clearPendingRefresh();
+      void leaderboard.refresh();
+    }
     stats.textContent = count.textContent = '';
     retryBtn.disabled = false;
     retryBtn.textContent = 'RETRY';
@@ -716,7 +822,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         trails = new Map(players.map((p: Snake) => [p.id, p]));
         update({ ...data, players, food });
       } else if (data.type === 'error') {
-        exit();
+        exit(false);
         status.textContent = data.message;
       }
     };
@@ -762,6 +868,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     observer?.observe(game);
     hasJoinedOnline = false;
     lastOnlinePlayer = null;
+    runScore = 0;
+    hadRun = false;
+    lastRunWasNewBest = false;
     connect(false);
     // Repeat the latest intent so a rate-limited packet cannot leave boost latched.
     timer = window.setInterval(() => {
@@ -772,8 +881,8 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   });
   retryBtn.onclick = () => { audio.click(); connect(true); };
   offlineBtn.onclick = () => { audio.click(); startOffline(); };
-  leave.onclick = () => { audio.click(); exit(); };
-  game.oncancel = exit;
+  leave.onclick = () => { audio.click(); exit(true); };
+  game.oncancel = () => exit(true);
   respawn.onclick = triggerRespawn;
   window.addEventListener('offline', handleBrowserOffline);
 
@@ -783,7 +892,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     leaderboard.destroy();
     input.destroy();
     audio.destroy();
-    exit();
+    exit(false);
     window.removeEventListener('offline', handleBrowserOffline);
   };
 }

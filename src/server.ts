@@ -93,10 +93,7 @@ let snakeTimer: ReturnType<typeof setInterval> | null = null;
 let tickCount = 0;
 const app = createApp({
   serveStatic,
-  getSnakeStatus: () => ({
-    ...snake.status(MAX_SNAKE_CONNECTIONS),
-    health: { ...snakeMetrics.snapshot() },
-  }),
+  getSnakeStatus: () => snake.status(MAX_SNAKE_CONNECTIONS),
   getSnakeLeaderboard: async (limit) => {
     try {
       return await scoreStore.getTopScores(limit);
@@ -118,6 +115,7 @@ type SnakeSocket = {
   lastBoost: boolean | null;
   diedAt: number | null;
   invalidMessages: number;
+  runPersisted: boolean;
   joinTimer: ReturnType<typeof setTimeout> | null;
 };
 
@@ -165,6 +163,7 @@ const server = serve<SnakeSocket>({
           lastBoost: null,
           diedAt: null,
           invalidMessages: 0,
+          runPersisted: false,
           joinTimer: null,
         },
       })) return;
@@ -213,6 +212,7 @@ const server = serve<SnakeSocket>({
         socket.data.diedAt = null;
         socket.data.lastAngle = null;
         socket.data.lastBoost = null;
+        socket.data.runPersisted = false;
         activeSockets.set(socket.data.id, socket);
         if (!snakeTimer) snake.addBots();
         socket.data.joined = true;
@@ -232,7 +232,10 @@ const server = serve<SnakeSocket>({
             if (!player || player.alive) continue;
             const ws = activeSockets.get(id);
             if (ws) ws.data.diedAt = now;
-            persistOnlineScore(player.name, player.score, player.length);
+            if ((!ws || !ws.data.runPersisted) && player.score >= MIN_PERSIST_SCORE) {
+              if (ws) ws.data.runPersisted = true;
+              persistOnlineScore(player.name, player.score, player.length);
+            }
           }
           server.publish('snake', JSON.stringify(snake.broadcastFrame()));
           const tickMs = performance.now() - tickStart;
@@ -278,6 +281,14 @@ const server = serve<SnakeSocket>({
         }
         socket.data.diedAt = null;
         socket.data.lastActiveAt = now;
+        socket.data.runPersisted = false;
+      } else if (input.type === 'leave') {
+        if (!socket.data.joined) { recordInvalid(); return; }
+        const leaving = snake.players.get(socket.data.id);
+        if (leaving && !leaving.bot && !socket.data.runPersisted && leaving.score >= MIN_PERSIST_SCORE) {
+          socket.data.runPersisted = true;
+          persistOnlineScore(leaving.name, leaving.score, leaving.length);
+        }
       } else {
         recordInvalid();
       }
@@ -286,7 +297,8 @@ const server = serve<SnakeSocket>({
       if (socket.data.joinTimer) { clearTimeout(socket.data.joinTimer); socket.data.joinTimer = null; }
       activeSockets.delete(socket.data.id);
       const leaving = snake.players.get(socket.data.id);
-      if (leaving && !leaving.bot && leaving.alive && leaving.score >= MIN_PERSIST_SCORE) {
+      if (leaving && !leaving.bot && !socket.data.runPersisted && leaving.score >= MIN_PERSIST_SCORE) {
+        socket.data.runPersisted = true;
         persistOnlineScore(leaving.name, leaving.score, leaving.length);
       }
       snakeGuard.releaseConnection(socket.data.ip);

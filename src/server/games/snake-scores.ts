@@ -26,7 +26,7 @@ export type SqlExecutor = (
 ) => Promise<Record<string, unknown>[]>;
 
 const FETCH_LIMIT = 25;
-export const MIN_PERSIST_SCORE = 5;
+export const MIN_PERSIST_SCORE = 1;
 export const MAX_PERSISTED_ROWS = 500;
 const DEFAULT_PRUNE_EVERY_WRITES = 10;
 const DEFAULT_CACHE_TTL_MS = 2_000;

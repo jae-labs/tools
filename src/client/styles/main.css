@@ -675,6 +675,51 @@ body:has(#snake-game[open]) { overflow: hidden; }
 }
 .snake-alltime-note[hidden] { display: none; }
 
+.snake-last-run {
+  margin-top: 2px; padding: 10px 12px;
+  background: linear-gradient(155deg, #211555e0, #0d0d30e0);
+  border: 1.5px solid #8c7bff88; border-radius: 16px;
+  box-shadow: inset 0 1px 0 #ffffff24, 0 5px 14px #06041866;
+}
+.snake-last-run[hidden] { display: none; }
+.snake-last-run.is-record {
+  border-color: #ffdf51cc;
+  box-shadow: inset 0 1px 0 #fff5a855, 0 0 18px #ffdf5138, 0 5px 14px #06041877;
+}
+.snake-last-run-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;
+}
+.snake-last-run-head strong {
+  font-family: var(--font-snake-display); font-size: 13px; font-weight: 400; letter-spacing: .06em;
+  color: #dbe6ff; text-shadow: 0 1.5px 0 #0b0828;
+}
+.snake-last-run.is-record .snake-last-run-head strong { color: #ffec54; }
+.snake-last-run-body {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.snake-last-run-score {
+  display: flex; flex-direction: column; line-height: 1.05;
+}
+.snake-last-run-score span {
+  font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #b7c8ee;
+}
+.snake-last-run-score strong {
+  font-family: var(--font-snake-display); font-size: 28px; font-weight: 400;
+  color: #75faff; font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 #1b124d;
+}
+.snake-last-run.is-record .snake-last-run-score strong { color: #ffec54; }
+.snake-last-run-meta {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px;
+}
+.snake-last-run-meta span {
+  padding: 2px 8px; border-radius: 999px;
+  background: #141038cc; border: 1px solid #6b64b866;
+  font-size: 11px; font-weight: 700; color: #e2ecff;
+  font-variant-numeric: tabular-nums;
+}
+.snake-last-run-meta span[hidden] { display: none; }
+
 .snake-viewport { position: absolute; inset: 0; container-type: size; }
 @container (height < 500px) {
   .snake-ranking li:nth-child(n+3):not(.self), #snake-count { display: none; }
