@@ -76,7 +76,7 @@ export interface AppOptions {
   serveStatic?: (pathname: string, method: string) => Promise<StaticAssetResult | null>;
   fetchImpl?: typeof fetch;
   webhookStore?: WebhookStore;
-  getSnakeStatus?: () => { players: number; bots: number; capacity: number };
+  getSnakeStatus?: () => { players: number; bots: number; capacity: number; health?: Record<string, number> };
   getSnakeLeaderboard?: (limit: number) => Promise<SnakeLeaderboardEntry[]>;
   now?: () => number;
 }

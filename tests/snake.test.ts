@@ -2,7 +2,7 @@ import { styleId, suits } from '../src/shared/snake-styles.ts';
 import { describe, expect, it } from 'vitest';
 import { SnakeGame } from '../src/server/games/snake.ts';
 import { SAFE_HEAD_RADIUS, SAFE_SPAWN_RADIUS, SPAWN_GRACE_TICKS } from '../src/shared/snake-engine.ts';
-import { restoreTrail, radius, SIZE, START_LENGTH, MIN_LENGTH, delta } from '../src/shared/snake.ts';
+import { restoreTrail, radius, SIZE, START_LENGTH, MIN_LENGTH, MAX_BODY_LENGTH, delta } from '../src/shared/snake.ts';
 
 function arena(random = () => .5) {
   const game = new SnakeGame(random, 0);
@@ -89,13 +89,15 @@ describe('multiplayer snake', () => {
     expect(a.body.length).toBe(MIN_LENGTH);
   });
 
-  it('grows after eating, scatters food on death and resets on replay', () => {
+  it('grows after eating, scatters earned drops on death and resets on replay', () => {
     const { game, a } = arena();
     const { x, y } = a.body[0];
     game.food = [{ x: x + 8, y }];
     game.tick(); game.tick(); game.tick();
     expect(a.score).toBe(1);
     expect(a.body.length).toBe(START_LENGTH + 2);
+    // Low-score death must not multiply points via suicide feeding.
+    a.score = 25;
     game.players.get('b')!.body = [{ x: x + 66, y }, { x: x + 58, y }, { x: x + 50, y }];
     game.tick();
     expect(a.alive).toBe(false);
@@ -104,10 +106,37 @@ describe('multiplayer snake', () => {
     expect(drops.every(d => d[3] === a.colour)).toBe(true);
     expect(drops[0].slice(1, 3)).toEqual([a.body[0].x, y]);
     expect(drops.at(-1)!.slice(1, 3)).toEqual([a.body.at(-1)!.x, y]);
-    game.respawn('a');
+    expect(game.respawn('a')).toBe(true);
+    expect(game.respawn('a')).toBe(false);
     expect(a.alive).toBe(true);
     expect(a.score).toBe(0);
     expect(a.body).toHaveLength(START_LENGTH);
+  });
+
+  it('prevents suicide-feeding point multiplication and caps body length while keeping score uncapped', () => {
+    const { game, a, b } = arena();
+    a.score = 1;
+    a.length = 20;
+    a.body = Array.from({ length: 20 }, (_, i) => ({ x: 100 - i * 8, y: 100 }));
+    b.body = [{ x: 108, y: 100 }];
+    b.powers.shield = 50;
+    game.tick();
+    expect(a.alive).toBe(false);
+    expect(b.alive).toBe(true);
+    expect(game.snapshot().drops).toHaveLength(1);
+
+    const marathon = new SnakeGame(() => 0.5, 0);
+    marathon.join('m', 'Alice');
+    const m = marathon.players.get('m')!;
+    m.score = 999;
+    m.length = MAX_BODY_LENGTH;
+    marathon.food = [{ ...m.body[0] }];
+    marathon.tick();
+    marathon.tick();
+    marathon.tick();
+    expect(m.score).toBeGreaterThan(999);
+    expect(m.length).toBe(MAX_BODY_LENGTH);
+    expect(m.body.length).toBeLessThanOrEqual(MAX_BODY_LENGTH);
   });
 
   function singleDrop() {
@@ -681,6 +710,149 @@ describe('snake score persistence & leaderboard API', () => {
     const postRes = await app.fetch(new Request('http://localhost:3000/api/snake/leaderboard', { method: 'POST' }));
     expect(postRes.status).toBe(405);
     expect(postRes.headers.get('allow')).toBe('GET, OPTIONS');
+  });
+
+  it('enforces MIN_PERSIST_SCORE, prunes to maxRows, and deduplicates concurrent leaderboard reads', async () => {
+    const { MemorySnakeScoreStore, createPgSnakeScoreStore, MIN_PERSIST_SCORE } = await import('../src/server/games/snake-scores.ts');
+    expect(MIN_PERSIST_SCORE).toBe(5);
+
+    let clock = 1_000;
+    const mem = new MemorySnakeScoreStore(() => clock, 2);
+    await mem.recordRun({ name: 'Tiny', score: 4, length: 26 });
+    expect(await mem.getTopScores(10)).toEqual([]);
+
+    await mem.recordRun({ name: 'Five', score: 5, length: 28 });
+    clock += 100;
+    await mem.recordRun({ name: 'Ten', score: 10, length: 38 });
+    clock += 100;
+    await mem.recordRun({ name: 'Twenty', score: 20, length: 58 });
+    expect((await mem.getTopScores(10)).map(e => e.name)).toEqual(['Twenty', 'Ten']);
+
+    const calls: string[] = [];
+    let resolveSelect: ((rows: Record<string, unknown>[]) => void) | undefined;
+    const mockSql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join('?').trim().replace(/\s+/g, ' ');
+      calls.push(`${query} :: ${JSON.stringify(values)}`);
+      if (query.startsWith('select name')) {
+        return await new Promise<Record<string, unknown>[]>((resolve) => {
+          resolveSelect = resolve;
+        });
+      }
+      return [];
+    };
+
+    const pg = createPgSnakeScoreStore(mockSql, {
+      now: () => clock,
+      cacheTtlMs: 2_000,
+      retryDelayMs: 0,
+      maxRows: 3,
+      pruneEveryWrites: 1,
+    });
+
+    await pg.recordRun({ name: 'TooLow', score: 4, length: 26 });
+    expect(calls.filter(c => c.startsWith('insert into snake_scores'))).toHaveLength(0);
+
+    await pg.recordRun({ name: 'Valid', score: 5, length: 28 });
+    expect(calls.filter(c => c.startsWith('insert into snake_scores'))).toHaveLength(1);
+    expect(calls.some(c => c.startsWith('delete from snake_scores'))).toBe(true);
+
+    const p1 = pg.getTopScores(5);
+    const p2 = pg.getTopScores(3);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls.filter(c => c.startsWith('select name'))).toHaveLength(1);
+    resolveSelect?.([
+      { name: 'Valid', best_score: 5, best_length: 28, games_played: 1, updated_at: new Date(clock).toISOString() },
+    ]);
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toHaveLength(1);
+    expect(r2).toHaveLength(1);
+    expect(r1[0]).toMatchObject({ name: 'Valid', score: 5 });
+  });
+});
+
+describe('snake guard reservation, metrics, and toroidal spatial hash', () => {
+  it('atomically reserves and releases upgrade slots without calling onOpen', async () => {
+    const { SnakeGuard, MAX_CONNECTIONS_PER_IP } = await import('../src/server/games/snake-guard.ts');
+    const guard = new SnakeGuard(() => 1_000);
+
+    for (let i = 0; i < MAX_CONNECTIONS_PER_IP; i++) {
+      expect(guard.reserveUpgrade('203.0.113.7')).toEqual({ ok: true });
+    }
+    expect(guard.getActiveConnections()).toBe(MAX_CONNECTIONS_PER_IP);
+    expect(guard.getIpConnections('203.0.113.7')).toBe(MAX_CONNECTIONS_PER_IP);
+
+    expect(guard.reserveUpgrade('203.0.113.7')).toMatchObject({ ok: false, status: 429 });
+
+    guard.releaseConnection('203.0.113.7');
+    expect(guard.getActiveConnections()).toBe(MAX_CONNECTIONS_PER_IP - 1);
+    expect(guard.reserveUpgrade('203.0.113.7')).toEqual({ ok: true });
+  });
+
+  it('tracks tick timings, throttles slow tick warnings, and counts WS/DB events', async () => {
+    const { SnakeMetrics } = await import('../src/server/games/snake-metrics.ts');
+    let clock = 0;
+    const metrics = new SnakeMetrics(() => clock);
+
+    expect(metrics.recordTick(10)).toBe(false);
+    expect(metrics.recordTick(30)).toBe(false);
+    expect(metrics.recordTick(50)).toBe(true);
+    clock = 5_000;
+    expect(metrics.recordTick(60)).toBe(false);
+    clock = 10_000;
+    expect(metrics.recordTick(45)).toBe(true);
+
+    metrics.recordWsRejectedOrigin();
+    metrics.recordWsRejectedRateLimit();
+    metrics.recordWsRejectedCapacity();
+    metrics.recordWsTimeoutDead();
+    metrics.recordWsTimeoutAfk();
+    metrics.recordDbWriteOk();
+    metrics.recordDbWriteFailed();
+    metrics.recordDbReadFailed();
+
+    const snap = metrics.snapshot();
+    expect(snap.ticksTotal).toBe(5);
+    expect(snap.maxTickMs).toBe(60);
+    expect(snap.slowTicks).toBe(4);
+    expect(snap.avgTickMs).toBeGreaterThan(0);
+    expect(snap.wsRejectedOrigin).toBe(1);
+    expect(snap.wsRejectedRateLimit).toBe(1);
+    expect(snap.wsRejectedCapacity).toBe(1);
+    expect(snap.wsTimeoutDead).toBe(1);
+    expect(snap.wsTimeoutAfk).toBe(1);
+    expect(snap.dbWritesOk).toBe(1);
+    expect(snap.dbWritesFailed).toBe(1);
+    expect(snap.dbReadsFailed).toBe(1);
+  });
+
+  it('detects collisions across the toroidal wrap seam and honors Giant radius', () => {
+    const { game, a, b } = arena();
+    a.spawning = 0;
+    b.spawning = 0;
+    a.angle = 0;
+    a.target = 0;
+    b.angle = Math.PI;
+    b.target = Math.PI;
+    a.body = [{ x: SIZE - 4, y: 100 }];
+    b.body = [{ x: 4, y: 100 }];
+    game.tick();
+    expect(a.alive).toBe(false);
+    expect(b.alive).toBe(false);
+
+    const second = arena();
+    second.a.spawning = 0;
+    second.b.spawning = 0;
+    second.a.powers.giant = 100;
+    second.a.angle = Math.PI / 2;
+    second.a.target = Math.PI / 2;
+    second.b.angle = -Math.PI / 2;
+    second.b.target = -Math.PI / 2;
+    second.a.body = [{ x: 500, y: 500 }];
+    second.b.body = [{ x: 528, y: 500 }];
+    second.game.tick();
+    expect(second.a.alive).toBe(false);
+    expect(second.b.alive).toBe(false);
   });
 });
 

@@ -63,6 +63,12 @@ export class SnakeGuard {
     return { ok: true };
   }
 
+  reserveUpgrade(ip: string): UpgradeCheckResult {
+    const result = this.checkUpgrade(ip);
+    if (result.ok) this.onOpen(ip);
+    return result;
+  }
+
   onOpen(ip: string) {
     this.totalConnections++;
     if (ip && ip !== 'unknown') {
@@ -70,13 +76,17 @@ export class SnakeGuard {
     }
   }
 
-  onClose(ip: string) {
+  releaseConnection(ip: string) {
     this.totalConnections = Math.max(0, this.totalConnections - 1);
     if (ip && ip !== 'unknown') {
       const next = (this.connectionsByIp.get(ip) ?? 0) - 1;
       if (next <= 0) this.connectionsByIp.delete(ip);
       else this.connectionsByIp.set(ip, next);
     }
+  }
+
+  onClose(ip: string) {
+    this.releaseConnection(ip);
   }
 
   canRespawn(lastRespawnAt: number): boolean {

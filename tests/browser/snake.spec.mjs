@@ -189,7 +189,17 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
   await expect(page.locator('#snake-stick')).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.snakeInput.boost)).toBe(false);
 
-  // Double-tap & hold anywhere activates boost and highlights joystick.
+  // Far-apart taps should NOT trigger double-tap boost.
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 40, y: 400, id: 1 }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 320, y: 400, id: 1 }] });
+  await expect(page.locator('#snake-stick')).toBeVisible();
+  await expect(page.locator('#snake-stick')).not.toHaveClass(/boosting/);
+  await expect.poll(() => page.evaluate(() => window.snakeInput.boost)).toBe(false);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.locator('#snake-stick')).toBeHidden();
+
+  // Double-tap & hold close together activates boost and highlights joystick.
   const tapPoint = { x: 240, y: 420, id: 1 };
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tapPoint] });
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -200,6 +210,14 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(page.locator('#snake-stick')).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.snakeInput.boost)).toBe(false);
+
+  // Mute toggle updates aria-pressed state cleanly.
+  const muteBtn = page.locator('#snake-mute');
+  await expect(muteBtn).toHaveAttribute('aria-pressed', 'false');
+  await muteBtn.click();
+  await expect(muteBtn).toHaveAttribute('aria-pressed', 'true');
+  await muteBtn.click();
+  await expect(muteBtn).toHaveAttribute('aria-pressed', 'false');
 
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(viewport);
@@ -212,6 +230,14 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
   await expect.poll(() => page.evaluate(() => window.snakeInput.boost)).toBe(false);
   await page.keyboard.press('ArrowUp');
   await expect.poll(() => page.evaluate(() => window.snakeInput.angle)).toBe(-Math.PI / 2);
+
+  // Case-insensitive WASD and 8-way diagonal steering.
+  await page.keyboard.down('W');
+  await expect.poll(() => page.evaluate(() => window.snakeInput.angle)).toBe(-Math.PI / 2);
+  await page.keyboard.down('D');
+  await expect.poll(() => page.evaluate(() => window.snakeInput.angle)).toBe(-Math.PI / 4);
+  await page.keyboard.up('W');
+  await page.keyboard.up('D');
 
   await page.evaluate(() => window.snakeSocket.onmessage({ data: JSON.stringify({ type: 'state', food: [], players: [
     { id: 'alice', name: 'Alice', colour: '#00ffff', angle: 0, body: [[1,1]], alive: false, score: 2 },
@@ -234,7 +260,7 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
   for (const id of ['#snake-leave', '#snake-respawn', '#snake-retry', '#snake-offline']) {
     await expect(page.locator(id)).toHaveClass(/snake-btn/);
   }
-  await page.getByRole('button', { name: 'PLAY AGAIN' }).click();
+  await page.keyboard.press('Enter');
   expect(await page.evaluate(() => window.snakeLastAction)).toBe('respawn');
   await expect(page.locator('#snake-game')).toBeVisible();
   await page.getByRole('button', { name: 'LEAVE ARENA' }).click();
@@ -319,6 +345,23 @@ test('shows disconnect dialog with retry failure feedback and switches to offlin
   await expect(page.locator('#snake-leaderboard')).toContainText('[BOT]');
   await expect(page.locator('#snake-stats')).toContainText('Score 2');
   await expect(page.locator('#snake-stats')).toContainText(/Rank \d+\/8/);
+});
+
+test('shows timeout-aware disconnect copy when server closes for inactivity', async ({ context, page, baseURL }) => {
+  await installRoutes(context, baseURL);
+  await installMockSnakeSocket(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#snake');
+  await page.getByLabel('Player name').fill('Alice');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('#snake-connection')).toContainText('Playing online');
+
+  await page.evaluate(() => window.snakeSocket.onclose?.({ code: 1000, reason: 'Session timed out due to inactivity' }));
+  const dialog = page.locator('#snake-disconnect');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Session Timed Out');
+  await expect(dialog).toContainText('inactivity');
+  await expect(dialog).not.toContainText('Check your signal');
 });
 
 test('lists Snakey in the Games category', async ({ context, page, baseURL }) => {

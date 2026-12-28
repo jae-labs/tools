@@ -1,6 +1,6 @@
 import { face, segment } from './snake-art.ts';
 import { suits, styleId } from '../../shared/snake-styles.ts';
-import { POWERS, type Snake, radius, orbColour, type Power, SIZE, RADIUS, START_LENGTH, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { POWERS, type Snake, radius, orbColour, orbColours, type Power, SIZE, RADIUS, START_LENGTH, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
 import { DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 
 export const effects = {
@@ -12,13 +12,62 @@ export const effects = {
 const tau = Math.PI * 2;
 const RADAR_RANGE = 960;
 const CLOSE_THREAT_RANGE = 380;
+const ORB_SPRITE_SIZE = 64;
+const ORB_SPRITE_RADIUS = 10;
+const ORB_SPRITE_SCALE = ORB_SPRITE_SIZE / (ORB_SPRITE_RADIUS * 2); // 3.2
 type Explosion = { x: number; y: number; colour: string; accent: string; start: number; scale: number; nodes: Position[] };
 
 export function createRenderer(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!;
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const patternCache = new Map<BackgroundId, CanvasPattern>();
+  const effectPaths = new Map<Power, Path2D>();
+  const orbSprites = new Map<string, HTMLCanvasElement>();
   let bgId: BackgroundId = DEFAULT_BACKGROUND_ID;
+  const getEffectPath = (kind: Power) => {
+    let p = effectPaths.get(kind);
+    if (!p) {
+      p = new Path2D(effects[kind].icon);
+      effectPaths.set(kind, p);
+    }
+    return p;
+  };
+  const getOrbSprite = (colour: string) => {
+    let sprite = orbSprites.get(colour);
+    if (sprite) return sprite;
+    if (typeof document === 'undefined') return null;
+    sprite = document.createElement('canvas');
+    sprite.width = ORB_SPRITE_SIZE;
+    sprite.height = ORB_SPRITE_SIZE;
+    const g = sprite.getContext('2d');
+    if (!g) return null;
+    const c = ORB_SPRITE_SIZE / 2;
+    const r = ORB_SPRITE_RADIUS;
+    const light = g.createRadialGradient(c, c, 0, c, c, r * 3);
+    light.addColorStop(0, colour);
+    light.addColorStop(.4, colour + '66');
+    light.addColorStop(1, colour + '00');
+    g.fillStyle = light;
+    g.beginPath();
+    g.arc(c, c, r * 3, 0, tau);
+    g.fill();
+    const glass = g.createRadialGradient(c - r * .32, c - r * .38, 0, c, c, r);
+    glass.addColorStop(0, '#fff');
+    glass.addColorStop(.48, colour);
+    glass.addColorStop(.84, colour + 'a0');
+    glass.addColorStop(1, '#fff');
+    g.fillStyle = glass;
+    g.beginPath();
+    g.arc(c, c, r, 0, tau);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.beginPath();
+    g.arc(c - r * .35, c - r * .4, r * .21, 0, tau);
+    g.fill();
+    orbSprites.set(colour, sprite);
+    return sprite;
+  };
+  for (const colour of orbColours) getOrbSprite(colour);
   const getPattern = (id: BackgroundId) => {
     let pattern = patternCache.get(id);
     if (!pattern) {
@@ -64,6 +113,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   const flashes: { kind: Power; id: string; start: number }[] = [];
 
   function orb(x: number, y: number, r: number, colour: string) {
+    const sprite = getOrbSprite(colour);
+    if (sprite) {
+      const half = r * ORB_SPRITE_SCALE;
+      ctx.drawImage(sprite, x - half, y - half, half * 2, half * 2);
+      return;
+    }
     const light = ctx.createRadialGradient(x, y, 0, x, y, r * 3);
     light.addColorStop(0, colour); light.addColorStop(.4, colour + '66'); light.addColorStop(1, colour + '00');
     dot(x, y, r * 3, light);
@@ -75,7 +130,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   }
 
   function capsule(x: number, y: number, kind: Power, now: number) {
-    const { colour, icon } = effects[kind];
+    const { colour } = effects[kind];
     ctx.save();
     ctx.translate(x, y);
     const r = 28 + Math.sin(now / 310 + x / 75);
@@ -85,7 +140,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     ctx.shadowColor = colour; ctx.shadowBlur = 12;
     dot(0, 0, r, bubble);
     ctx.strokeStyle = colour; ctx.lineWidth = 3.5; ctx.lineJoin = ctx.lineCap = 'round';
-    ctx.stroke(new Path2D(icon));
+    ctx.stroke(getEffectPath(kind));
     ctx.shadowBlur = 0;
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(0, 0, r - 5, 3.65, 4.36); ctx.stroke();
@@ -314,7 +369,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       ctx.save();
       ctx.translate(delta(x - cx), delta(y - cy));
       ctx.globalAlpha = 1 - age;
-      const { colour, icon } = effects[kind];
+      const { colour } = effects[kind];
       ctx.strokeStyle = colour; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(0, 0, 25 + 95 * Math.sqrt(age), 0, tau); ctx.stroke();
       for (let j = 0; j < 16; j++) {
@@ -323,7 +378,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
         dot(Math.cos(a) * r, Math.sin(a) * r, 3, colour);
       }
       ctx.translate(0, -50 - age * 55);
-      ctx.stroke(new Path2D(icon));
+      ctx.stroke(getEffectPath(kind));
       ctx.restore();
     }
     for (let i = bursts.length - 1; i >= 0; i--) {
