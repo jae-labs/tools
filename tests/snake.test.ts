@@ -301,3 +301,57 @@ describe('snake WebSocket origins', () => {
     expect(isAllowedSnakeOrigin(null, 'localhost:3000')).toBe(false);
   });
 });
+
+describe('snake status reporting', () => {
+  it('reports human players, bots, and capacity and resets after last human leaves', () => {
+    const game = new SnakeGame(() => 0.1);
+    expect(game.status(128)).toEqual({ players: 0, bots: 0, capacity: 128 });
+    game.join('a', 'Alice');
+    game.addBots();
+    game.join('b', 'Bob');
+    expect(game.status(128)).toEqual({ players: 2, bots: 7, capacity: 128 });
+    game.leave('a');
+    expect(game.status(128)).toEqual({ players: 1, bots: 7, capacity: 128 });
+    game.leave('b');
+    expect(game.status(128)).toEqual({ players: 0, bots: 0, capacity: 128 });
+  });
+
+  it('serves GET and OPTIONS /api/snake/status with CORS and no-store headers', async () => {
+    const { createApp } = await import('../src/server/app.ts');
+    const app = createApp({
+      getSnakeStatus: () => ({ players: 5, bots: 7, capacity: 128 }),
+    });
+
+    const preflight = await app.fetch(new Request('http://localhost:3000/api/snake/status', { method: 'OPTIONS' }));
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
+
+    const res = await app.fetch(new Request('http://localhost:3000/api/snake/status'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe('*');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const data = (await res.json()) as { region: string; players: number; bots: number; capacity: number; ts: number };
+    expect(data).toMatchObject({ region: 'local', players: 5, bots: 7, capacity: 128 });
+    expect(typeof data.ts).toBe('number');
+
+    const rejected = await app.fetch(new Request('http://localhost:3000/api/snake/status', { method: 'POST' }));
+    expect(rejected.status).toBe(405);
+    expect(rejected.headers.get('allow')).toBe('GET, OPTIONS');
+  });
+});
+
+describe('snakey arena backgrounds', () => {
+  it('defines unique seamless tiles that evenly divide the world size and falls back safely', async () => {
+    const { BACKGROUNDS, DEFAULT_BACKGROUND_ID, getBackground } = await import('../src/client/tools/snake-backgrounds.ts');
+    expect(BACKGROUNDS.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(BACKGROUNDS.map(bg => bg.id)).size).toBe(BACKGROUNDS.length);
+    for (const bg of BACKGROUNDS) {
+      expect(SIZE % bg.tileWidth).toBe(0);
+      expect(SIZE % bg.tileHeight).toBe(0);
+    }
+    expect(getBackground('hearts').id).toBe('hearts');
+    expect(getBackground('missing').id).toBe(DEFAULT_BACKGROUND_ID);
+    expect(getBackground(null).id).toBe(DEFAULT_BACKGROUND_ID);
+  });
+});
+

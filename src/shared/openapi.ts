@@ -694,6 +694,17 @@ export const API_ENDPOINTS: readonly ApiEndpointSpec[] = [
     params: [],
   },
   {
+    id: 'get-snake-status',
+    method: 'GET',
+    path: '/api/snake/status',
+    tag: 'speed',
+    summary: 'Snakey arena status',
+    description: 'Reports the current region, online human player count, bot count, and arena capacity for Snakey.',
+    responseType: 'application/json',
+    responseSummary: 'JSON object with `region`, `players`, `bots`, `capacity`, and `ts`.',
+    params: [],
+  },
+  {
     id: 'get-download',
     method: 'GET',
     extraMethods: ['HEAD'],

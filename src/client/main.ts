@@ -294,6 +294,7 @@ const TOOL_HASH_ALIASES: Record<string, { tool: ToolId; tab?: string }> = {
   swagger: { tool: 'api' },
   endpoints: { tool: 'api' },
   docs: { tool: 'api' },
+  snakey: { tool: 'snake' },
 };
 
 type ToolCategoryId = 'network' | 'dns-security' | 'calculators' | 'datetime' | 'dev' | 'games';
@@ -328,9 +329,9 @@ interface ToolMeta {
 
 const TOOLS: ToolMeta[] = [
   {
-    id: 'snake', category: 'games', name: 'Multiplayer Snake', shortName: 'Snake',
+    id: 'snake', category: 'games', name: 'Snakey', shortName: 'Snakey',
     desc: 'Join a live arena, collect food and compete with other snakes.',
-    icon: Play, keywords: ['snake', 'game', 'multiplayer', 'arcade'], presets: [],
+    icon: Play, keywords: ['snakey', 'snake', 'game', 'multiplayer', 'arcade'], presets: [],
   },
   {
     id: 'myip',

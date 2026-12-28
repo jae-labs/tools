@@ -89,6 +89,16 @@ export class SnakeGame {
     }
   }
 
+  status(capacity: number) {
+    let players = 0;
+    let bots = 0;
+    for (const p of this.players.values()) {
+      if (p.bot) bots++;
+      else players++;
+    }
+    return { players, bots, capacity };
+  }
+
   private steerBot(p: Player, live: Player[]) {
     // Give each rival a reaction delay between steering decisions.
     if (p.cooldown > 0) { p.cooldown--; return; }
