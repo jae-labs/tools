@@ -233,8 +233,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       dot(0, 0, 26, '#41eaff33');
       ctx.strokeStyle = '#8affff'; ctx.lineWidth = 2; ctx.stroke();
     }
-    face(ctx, suit, p.angle, shield);
     ctx.rotate(p.angle);
+    ctx.save();
+    ctx.rotate(-Math.PI / 2);
+    face(ctx, suit, now, shield);
+    ctx.restore();
     if (local) {
       const tip = p.boosting ? 47 : 33;
       const beam = ctx.createLinearGradient(14, 0, tip, 0);
@@ -261,7 +264,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     const players = state.players.map(p => {
       const before = old.get(p.id);
       if (!before?.alive || !p.alive) return p;
-      return { ...p, body: p.body.map(([x, y], i): Position => {
+      // Interpolate on the shortest arc, including turns across the ±π seam.
+      const turn = p.angle - before.angle;
+      const angle = before.angle + Math.atan2(Math.sin(turn), Math.cos(turn)) * t;
+      return { ...p, angle, body: p.body.map(([x, y], i): Position => {
         const [a, b] = before.body[Math.min(i, before.body.length - 1)];
         return [a + delta(x - a) * t, b + delta(y - b) * t];
       }) };
@@ -389,8 +395,13 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       ctx.setTransform(3, 0, 0, 3, 360, 120);
       ctx.clearRect(-120,-40,240,80);
       const body: Position[] = Array.from({ length: 20 }, (_, i) =>
-        [76 - i * 8, 4 + 11 * Math.sin(i / 2.8 + now / 530) * Math.min(1, i / 5)]);
-      creature({ look, body, angle: 0, colour: suits[look].colour, length: 20, boosting: false }, false, 0, 0, 120, 40, now);
+        [76 - i * 8, 11 * Math.sin(i / 2.8 + now / 530)]);
+      const angle = Math.atan2(body[0][1] - body[1][1], body[0][0] - body[1][0]);
+      for (let i = 0; i < 3; i++) {
+        const t = (now / 1700 + i / 3) % 1;
+        orb(119 - t * 31, body[0][1] + Math.sin(t * Math.PI) * 5, 4 - t * 2, '#ffec56');
+      }
+      creature({ look, body, angle, colour: suits[look].colour, length: 20, boosting: false }, false, 0, 0, 120, 40, now);
     },
     update(next: GameState, id: string) {
       playerId = id;

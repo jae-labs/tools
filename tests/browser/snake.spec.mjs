@@ -20,11 +20,12 @@ test('joins the arena and displays other players', async ({ context, page, baseU
         window.snakeInput = JSON.parse(message); window.snakeLastAction = window.snakeInput.type;
         if (window.snakeLastAction !== 'join') return;
         window.joinLook = window.snakeInput.look;
+        window.joinName = window.snakeInput.name;
         queueMicrotask(() => {
           this.onmessage?.({ data: JSON.stringify({ type: 'joined', id: 'alice' }) });
           this.onmessage?.({ data: JSON.stringify({ type: 'state', food: [[50,50]], pickups: [{ x: 0, y: -150, kind: 'magnet' }], drops: [[1, 0, 100, '#ff0099']], players: [
             { id: 'alice', name: 'Alice', look: window.joinLook, powers: { magnet: 90 }, colour: '#ff9952', angle: 0, body: [[0,0],[2872,0],[2864,0],[2856,0]], alive: true, score: 2 },
-            { id: 'bob', name: 'Bob', colour: '#f3eb2c', angle: 0, body: [[50,100],[42,100],[34,100]], alive: true, score: 1 },
+            { id: 'bob', name: 'Bob', look: 2, colour: '#ffcd62', angle: 0, body: [[50,100],[42,100],[34,100]], alive: true, score: 1 },
             { id: 'bot-Flux', bot: true, name: 'Flux', look: 3, colour: '#ff5448', angle: 0, body: [[100,0],[92,0],[84,0]], alive: true, score: 4 },
           ] }) });
         });
@@ -52,8 +53,11 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.snake-look strong')).toHaveText('Viking');
   expect(await preview.evaluate(canvas => canvas.toDataURL())).not.toBe(original);
-  await expect(page.getByRole('button', { name: 'JOIN ARENA' })).toHaveClass(/hero-cta-primary/);
-  await page.getByRole('button', { name: 'JOIN ARENA' }).click();
+  await expect(page.locator('#cli-section')).toBeHidden();
+  await expect(page.locator('#workspace-desc')).toBeHidden();
+  await expect(page.locator('.snake-tips')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeInViewport();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   expect(await page.evaluate(() => window.joinLook)).toBe(1);
   await expect(page.locator('#snake-connection')).toContainText('Connected');
   await expect(page.locator('#snake-leaderboard')).toContainText('Alice (you)');
@@ -68,7 +72,7 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await expect.poll(() => canvas.evaluate(el => {
     const ctx = el.getContext('2d');
     const pixel = (x, y) => [...ctx.getImageData(el.width / 2 + x, el.height / 2 + y, 1, 1).data];
-    return [pixel(-16, 0)[0] > 100, pixel(57, 0)[0] > 100, pixel(23, 68)[0] > 100, pixel(34, 34)[2] > 100,
+    return [pixel(-16, 0)[0] > 100, pixel(57, 0)[0] > 100, pixel(24, 68)[0] > 120 && pixel(24, 68)[2] < 120, pixel(34, 34)[2] > 100,
       pixel(0, 68).slice(0, 3).every(channel => channel > 235),
       pixel(11, 68)[0] > pixel(11, 68)[1] + 45,
       pixel(12, 0)[2] > 150 && pixel(80, 0)[2] < 100];
@@ -104,7 +108,10 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await page.getByRole('button', { name: 'LEAVE ARENA' }).click();
   await expect(nameInput).toBeEnabled();
   await expect(page.getByLabel('Arena region')).toBeEnabled();
-  await expect(page.locator('#snake-overlay')).toBeVisible();
+  await expect(page.locator('#snake-join')).toBeVisible();
+  await nameInput.fill('');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.joinName)).toMatch(/^Guest[0-9]{4}$/);
 });
 
 
