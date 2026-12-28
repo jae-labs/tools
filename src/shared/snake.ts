@@ -9,8 +9,15 @@ export type Point = { x: number; y: number };
 export type Position = [number, number];
 export const DROP_VALUE = 5;
 export type Drop = [id: number, x: number, y: number, colour: string];
+export const POWERS = ['vision', 'shield', 'giant', 'magnet'] as const;
+export type Power = typeof POWERS[number];
+export type Timers = Record<Power, number>;
+export type Pickup = Point & { kind: Power };
+export const radius = (powers?: Timers) => powers?.giant ? 21 : RADIUS;
+export const orbColours = ['#ffed37', '#00f6ff', '#ff249c', '#47ffbc', '#b469ff', '#ff784c'];
+export const orbColour = (x: number, y: number) => orbColours[(Math.round(x) + Math.round(y)) % orbColours.length];
 export type Snake = {
   id: string; bot: boolean; name: string; colour: string; score: number; alive: boolean;
-  angle: number; boosting: boolean; body: Position[];
+  powers: Timers; angle: number; boosting: boolean; body: Position[];
 };
-export type GameState = { type: 'state'; obstacles: []; players: Snake[]; food: Position[]; drops: Drop[] };
+export type GameState = { type: 'state'; obstacles: []; players: Snake[]; food: Position[]; drops: Drop[]; movingFood: [...Drop, fromX: number, fromY: number][]; pickups: Pickup[] };
