@@ -1,6 +1,11 @@
-import { SIZE, RADIUS, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { radius, orbColour, type Power, SIZE, RADIUS, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
 
-const sparks = ['#ffed37', '#00f6ff', '#ff249c', '#47ffbc', '#b469ff', '#ff784c'];
+export const effects = {
+  vision: { name: 'Wide View', colour: '#b997ff', icon: 'M-14 0 Q0 -19 14 0 Q0 19 -14 0 Z M4 0 A4 4 0 1 1 -4 0 A4 4 0 1 1 4 0' },
+  shield: { name: 'Shield', colour: '#41eaff', icon: 'M0 -13 L11 -9 V-1 Q11 8 0 14 Q-11 8 -11 -1 V-9 Z M-5 0 L-1 4 L6 -4' },
+  giant: { name: 'Giant', colour: '#ffe64c', icon: 'M-11 1 L0 -10 L11 1 M-11 11 L0 0 L11 11' },
+  magnet: { name: 'Super Magnet', colour: '#ff59a7', icon: 'M-11 -11 V2 A11 11 0 0 0 11 2 V-11 H4 V2 A4 4 0 0 1 -4 2 V-11 Z M-11 -4 H-4 M4 -4 H11' },
+};
 const tau = Math.PI * 2;
 
 // A seamless tile in world coordinates keeps the mesh aligned at both wrap seams.
@@ -103,6 +108,38 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     ctx.restore();
   }
 
+  function orb(x: number, y: number, r: number, colour: string) {
+    const light = ctx.createRadialGradient(x, y, 0, x, y, r * 3);
+    light.addColorStop(0, colour); light.addColorStop(.4, colour + '66'); light.addColorStop(1, colour + '00');
+    dot(x, y, r * 3, light);
+    const glass = ctx.createRadialGradient(x - r * .32, y - r * .38, 0, x, y, r);
+    glass.addColorStop(0, '#fff'); glass.addColorStop(.48, colour);
+    glass.addColorStop(.84, colour + 'a0'); glass.addColorStop(1, '#fff');
+    dot(x, y, r, glass);
+    dot(x - r * .35, y - r * .4, r * .21, '#fff');
+  }
+
+  function capsule(x: number, y: number, kind: Power, now: number) {
+    const { colour, icon } = effects[kind];
+    ctx.save();
+    ctx.translate(x, y);
+    const r = 28 + Math.sin(now / 310 + x / 75);
+    const bubble = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    bubble.addColorStop(0, '#080824'); bubble.addColorStop(.7, '#211633');
+    bubble.addColorStop(.95, colour + 'aa'); bubble.addColorStop(1, '#fff');
+    ctx.shadowColor = colour; ctx.shadowBlur = 12;
+    dot(0, 0, r, bubble);
+    ctx.strokeStyle = colour; ctx.lineWidth = 3.5; ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.stroke(new Path2D(icon));
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, r - 5, 3.65, 4.36); ctx.stroke();
+    ctx.rotate(now / 900);
+    dot(r + 4, 0, 2.4, '#fff'); dot(-r - 4, 0, 2.4, colour);
+    ctx.restore();
+  }
+
+  let zoom = 1, lastPaint = 0;
   function paint(now: number) {
     if (!state) return;
     frame = requestAnimationFrame(paint);
@@ -126,7 +163,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     const me = players.find(p => p.id === playerId);
     if (!me) return;
     const [cx, cy] = me.body[0];
-    const scale = Math.min(1.35, Math.max(.68, Math.min(w, h) / 840), 2600 / Math.max(w, h));
+    const desired = me.alive && me.powers?.vision ? .69 : 1;
+    zoom += (desired - zoom) * (1 - Math.exp(-Math.max(0, now - lastPaint) / 190));
+    lastPaint = now;
+    const scale = Math.min(Math.min(1.35, Math.max(.68, Math.min(w, h) / 840)) * zoom, 2600 / Math.max(w, h));
     const halfW = w / scale / 2, halfH = h / scale / 2;
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, w * dpr / 2, h * dpr / 2);
     ctx.save();
@@ -143,11 +183,27 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     for (const [a, b] of state.food) {
       const x = delta(a - cx), y = delta(b - cy);
       if (Math.abs(x) > halfW + 20 || Math.abs(y) > halfH + 20) continue;
-      const colour = sparks[(a + b) % sparks.length];
-      const r = 4.4 + (a % 4) + Math.sin(now / 310 + a) * .65;
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 2.6);
-      glow.addColorStop(0, colour + '99'); glow.addColorStop(1, colour + '00');
-      dot(x, y, r * 2.6, glow); dot(x, y, r, colour); dot(x - .6, y - .8, r * .69, '#ffffff99');
+      orb(x, y, 6.5 + (a % 3) + Math.sin(now / 310 + a) * .75, orbColour(a, b));
+    }
+    const lastFood = new Map(previous?.movingFood?.map(d => [d[0], d]));
+    for (const [id, a, b, colour, fromX, fromY] of state.movingFood ?? []) {
+      lastFood.delete(id);
+      const dx = delta(a - fromX), dy = delta(b - fromY);
+      const x = delta(a - cx - dx * (1 - t)), y = delta(b - cy - dy * (1 - t));
+      for (let i = 1; i <= 5; i++) dot(x - dx * i / 5, y - dy * i / 5, 6 - i, colour + '88');
+      orb(x, y, 8, colour);
+    }
+    // Finish the final hop into the collecting head between server updates.
+    for (const [, a, b, colour] of lastFood.values()) {
+      const collector = state.players.find(p => p.alive && p.score > (old.get(p.id)?.score ?? p.score)
+        && Math.hypot(delta(p.body[0][0] - a), delta(p.body[0][1] - b)) < 32);
+      if (!collector || t >= 1) continue;
+      const [x, y] = collector.body[0];
+      orb(delta(a - cx + delta(x - a) * t), delta(b - cy + delta(y - b) * t), 8 - 6 * t, colour);
+    }
+    for (const item of state.pickups ?? []) {
+      const x = delta(item.x - cx), y = delta(item.y - cy);
+      if (Math.abs(x) < halfW + 44 && Math.abs(y) < halfH + 44) capsule(x, y, item.kind, now);
     }
     const oldDrops = new Map(previous?.drops?.map(d => [d[0], d]));
     for (const [id, a, b, colour] of state.drops ?? []) {
@@ -185,18 +241,35 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       const stroke = (width: number, ink: string) => {
         ctx.lineWidth = width; ctx.strokeStyle = ink; ctx.stroke(trail);
       };
-      stroke(RADIUS * (p.boosting ? 3.2 : 2.5), colour + (p.boosting ? '44' : '18'));
-      stroke(RADIUS * 2, colour);
-      stroke(RADIUS * 2 - 4, '#030516');
-      for (let i = 2; i < body.length; i++) {
+      const size = radius(p.powers);
+      const phase = now / (p.boosting ? 68 : 230);
+      const pulse = .5 + .5 * Math.sin(phase);
+      stroke(size * (p.boosting ? 4 : 3.1) + pulse * 6, colour + '14');
+      stroke(size * 2.5 + pulse * 5, colour + (p.boosting ? '66' : '30'));
+      if (p.powers?.shield) stroke(size * 2 + 6, '#60eaffaa');
+      stroke(size * 2, colour);
+      stroke(size * 2 - 4, '#080821');
+      for (let i = body.length - 1; i >= 2; i--) {
         const x = delta(body[i][0] - cx), y = delta(body[i][1] - cy);
-        const r = 3.3 + .5 * Math.sin(now / 110 - i / 2);
+        if (Math.abs(x) > halfW + 24 || Math.abs(y) > halfH + 24) continue;
+        const wave = .5 + .5 * Math.sin(phase - i * .55);
+        const r = size * (.33 + .14 * wave);
+        dot(x, y, size * .72, colour + '30');
         dot(x, y, r, colour);
-        if (p.boosting) dot(x, y, r * .68, '#fff');
+        dot(x - 1, y - 1, r * (p.boosting ? .76 : .44), '#ffffffcc');
       }
       ctx.save();
       ctx.translate(delta(body[0][0] - cx), delta(body[0][1] - cy));
       ctx.rotate(p.angle);
+      if (p.powers?.magnet) {
+        ctx.strokeStyle = '#ff59a780'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, 42 + (now % 900) / 14, 0, tau); ctx.stroke();
+      }
+      ctx.scale(size / RADIUS, size / RADIUS);
+      if (p.powers?.shield) {
+        dot(0, 0, 26, '#41eaff33');
+        ctx.strokeStyle = '#8affff'; ctx.lineWidth = 2; ctx.stroke();
+      }
       dot(0, 0, RADIUS, colour);
       dot(0, 0, RADIUS - 2, '#030516');
       for (const side of [-1, 1]) dot(4, side * 4, 2.45, colour);
@@ -262,6 +335,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     },
     stop() {
       cancelAnimationFrame(frame);
+      zoom = 1; lastPaint = 0;
       bursts.length = 0;
       frame = 0;
       previous = state = undefined;

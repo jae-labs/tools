@@ -21,8 +21,8 @@ test('joins the arena and displays other players', async ({ context, page, baseU
         if (window.snakeLastAction !== 'join') return;
         queueMicrotask(() => {
           this.onmessage?.({ data: JSON.stringify({ type: 'joined', id: 'alice' }) });
-          this.onmessage?.({ data: JSON.stringify({ type: 'state', food: [[50,50]], drops: [[1, 0, 100, '#ff0099']], players: [
-            { id: 'alice', name: 'Alice', colour: '#00ffff', angle: 0, body: [[0,0],[2872,0],[2864,0],[2856,0]], alive: true, score: 2 },
+          this.onmessage?.({ data: JSON.stringify({ type: 'state', food: [[50,50]], pickups: [{ x: 0, y: -150, kind: 'magnet' }], drops: [[1, 0, 100, '#ff0099']], players: [
+            { id: 'alice', name: 'Alice', powers: { magnet: 90 }, colour: '#00ffff', angle: 0, body: [[0,0],[2872,0],[2864,0],[2856,0]], alive: true, score: 2 },
             { id: 'bob', name: 'Bob', colour: '#f3eb2c', angle: 0, body: [[50,100],[42,100],[34,100]], alive: true, score: 1 },
             { id: 'bot-Flux', bot: true, name: 'Flux', colour: '#ff5566', angle: 0, body: [[100,0],[92,0],[84,0]], alive: true, score: 4 },
           ] }) });
@@ -53,6 +53,7 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await expect(page.locator('#snake-leaderboard')).toContainText('Flux [BOT]');
   await expect(page.locator('#snake-stats')).toContainText('Rank 2/3');
   expect(await page.evaluate(() => window.snakeNameDrawn)).toBeUndefined();
+  await expect(page.locator('#snake-effects')).toContainText('Super Magnet 5s');
   const canvas = page.locator('#snake-canvas');
   await expect.poll(() => canvas.evaluate(el => {
     const ctx = el.getContext('2d');

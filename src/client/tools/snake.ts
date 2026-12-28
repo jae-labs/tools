@@ -1,7 +1,7 @@
 import { detectRegionFromHost, resolveRegionNodes } from '../../shared/regions.ts';
 
-import { TICK_MS, type GameState } from '../../shared/snake.ts';
-import { createRenderer } from './snake-render.ts';
+import { POWERS, TICK_MS, type GameState } from '../../shared/snake.ts';
+import { effects, createRenderer } from './snake-render.ts';
 
 export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () => void {
   controls.innerHTML = `
@@ -27,6 +27,10 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       <p class="mt-2">Point, drag or use WASD / arrows to steer. Hold Boost, Space or the mouse button to trade length for speed.</p>
       <p>Eat glowing orbs. Dodge other players and computer-controlled snakes. Edges wrap around.</p>
       <p class="mt-2 text-cyan-200">Look for your neon helmet. Steer near a fallen snake’s glowing trail to pull in orbs worth 5× the points and growth.</p>
+      <div class="mt-3 flex flex-wrap gap-3">${POWERS.map(kind => {
+        const { name, icon, colour } = effects[kind];
+        return `<span class="flex items-center gap-1" style="color:${colour}"><svg width="20" height="20" viewBox="-18 -18 36 36" aria-hidden="true"><path d="${icon}" fill="none" stroke="currentColor" stroke-width="3"/></svg>${name}</span>`;
+      }).join('')}</div>
       <p class="mt-3 text-xs text-gray-400">Choose the same region as friends. Each server instance hosts its own arena.</p>
       <p id="snake-status" role="status" class="mt-2 text-yellow-300"></p>
     </div>
@@ -35,6 +39,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       <div class="snake-hud">
         <button id="snake-leave" class="hero-cta-sm hero-cta-danger h-11 cursor-pointer px-4 font-bold text-white">LEAVE ARENA</button>
         <div id="snake-stats"></div>
+        <div id="snake-effects"></div>
         <span id="snake-connection" role="status"></span>
       </div>
       <aside class="snake-ranking">
@@ -72,6 +77,13 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   const game = output.querySelector<HTMLDialogElement>('#snake-game')!;
   const board = output.querySelector<HTMLOListElement>('#snake-leaderboard')!;
   const count = output.querySelector<HTMLElement>('#snake-count')!;
+  const timers = output.querySelector<HTMLElement>('#snake-effects')!;
+  const badges = POWERS.map(kind => {
+    const badge = document.createElement('div');
+    badge.style.color = effects[kind].colour;
+    timers.append(badge);
+    return { badge, kind };
+  });
   const stats = output.querySelector<HTMLElement>('#snake-stats')!;
   const connection = output.querySelector<HTMLElement>('#snake-connection')!;
   const end = output.querySelector<HTMLElement>('#snake-end')!;
@@ -110,6 +122,11 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     const bots = state.players.length - humans;
     stats.textContent = alive ? `Score ${me.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}` : `Score ${me.score}`;
     stats.style.color = me.colour;
+    for (const { badge, kind } of badges) {
+      const remaining = alive && me.powers?.[kind];
+      const label = remaining ? `${effects[kind].name} ${Math.ceil(remaining * TICK_MS / 1000)}s` : '';
+      if (badge.textContent !== label) badge.textContent = label;
+    }
     render.update(state, playerId);
     const top = ranked.slice(0, 5);
     const ranking = JSON.stringify(top.map(p => [p.id, p.score, p.alive]));
@@ -141,6 +158,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     game.close();
     name.disabled = region.disabled = form.querySelector('button')!.disabled = false;
     board.replaceChildren();
+    for (const { badge } of badges) badge.textContent = '';
     connection.textContent = stats.textContent = count.textContent = '';
     end.hidden = true;
   }

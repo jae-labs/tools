@@ -156,6 +156,67 @@ describe('multiplayer snake', () => {
     expect(next.snapshot().drops).toEqual([]);
   });
 
+  it('draws ordinary food across the seam before scoring it once', () => {
+    const { game, a } = arena();
+    a.body = [{ x: SIZE - 40, y: 30 }];
+    game.food = [{ x: 25, y: 30 }];
+    game.tick();
+    expect(game.snapshot().movingFood[0][1]).toBe(5);
+    expect(a.score).toBe(0);
+    game.tick(); game.tick();
+    expect(a.score).toBe(1);
+    expect(game.snapshot().movingFood).toEqual([]);
+  });
+
+  it('extends the pull range and clears temporary powers on respawn', () => {
+    const { game, a } = arena();
+    a.body = [{ x: 200, y: 100 }];
+    game.food = [{ x: 380, y: 100 }];
+    game.tick();
+    expect(game.snapshot().movingFood).toEqual([]);
+    game.pickups = [{ kind: 'magnet', x: 215, y: 100 }, { kind: 'vision', x: 222, y: 100 }];
+    game.tick();
+    expect(game.snapshot().movingFood[0][1]).toBe(350);
+    expect(a.powers.vision).toBeGreaterThan(0);
+    a.alive = false;
+    game.respawn(a.id);
+    expect(a.powers.vision + a.powers.magnet).toBe(0);
+  });
+
+  it('protects against a rival trail only while the shield is active', () => {
+    const { game, a, b } = arena();
+    a.body = [{ x: 10, y: 100 }];
+    game.pickups = [{ x: 18, y: 100, kind: 'shield' }];
+    game.tick();
+    expect(a.powers.shield).toBe(120);
+    a.powers.shield = 2;
+    b.body = Array.from({ length: 12 }, (_, i) => ({ x: 120 - i * 8, y: 100 }));
+    game.tick();
+    expect(a.alive).toBe(true);
+    game.tick();
+    expect(a.alive).toBe(false);
+  });
+
+  it.each([1, 2])('matches giant collision reach to the timer with %i ticks left', ticks => {
+    const { game, a, b } = arena();
+    a.body = [{ x: 10, y: 100 }];
+    b.body = [{ x: 10, y: 130 }];
+    a.powers.giant = ticks;
+    game.tick();
+    expect(a.alive).toBe(ticks === 1);
+    expect(b.alive).toBe(ticks === 1);
+  });
+
+  it('stretches through turns and retracts when boost is released', () => {
+    const { game, a } = arena();
+    game.turn(a.id, .6, true);
+    game.tick(); game.tick(); game.tick();
+    expect(a.body.length).toBeGreaterThan(a.length);
+    game.turn(a.id, .6, false);
+    game.tick(); game.tick(); game.tick();
+    expect(a.body.length).toBe(a.length);
+  });
+
   it('wraps on both axes and ignores its own body', () => {
     const { game, a } = arena();
     for (const [angle, x, y, nx, ny] of [
