@@ -6,6 +6,8 @@ export const UNJOINED_TIMEOUT_MS = 5_000;
 export const MAX_INVALID_MESSAGES = 5;
 export const RESPAWN_COOLDOWN_MS = 1_500;
 export const MIN_MESSAGE_INTERVAL_MS = 40;
+export const DEAD_SOCKET_TIMEOUT_MS = 60_000;
+export const AFK_SOCKET_TIMEOUT_MS = 180_000;
 
 export type UpgradeCheckResult =
   | { ok: true }
@@ -83,6 +85,14 @@ export class SnakeGuard {
 
   isMessageAllowed(lastMessageAt: number): boolean {
     return this.now() - lastMessageAt >= MIN_MESSAGE_INTERVAL_MS;
+  }
+
+  isDeadTimedOut(diedAt: number | null): boolean {
+    return diedAt !== null && this.now() - diedAt >= DEAD_SOCKET_TIMEOUT_MS;
+  }
+
+  isAfkTimedOut(lastActiveAt: number): boolean {
+    return this.now() - lastActiveAt >= AFK_SOCKET_TIMEOUT_MS;
   }
 
   getActiveConnections(): number {

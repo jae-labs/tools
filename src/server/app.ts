@@ -63,6 +63,7 @@ import {
 import { performSmtpProbe } from './tools/smtp.ts';
 import { performTlsInspect } from './tools/tls.ts';
 import { performWhoisLookup } from './tools/whois.ts';
+import type { SnakeLeaderboardEntry } from './games/snake-scores.ts';
 
 export interface StaticAssetResult {
   body: BodyInit | null;
@@ -76,6 +77,7 @@ export interface AppOptions {
   fetchImpl?: typeof fetch;
   webhookStore?: WebhookStore;
   getSnakeStatus?: () => { players: number; bots: number; capacity: number };
+  getSnakeLeaderboard?: (limit: number) => Promise<SnakeLeaderboardEntry[]>;
   now?: () => number;
 }
 
@@ -443,7 +445,8 @@ export function createApp(options: AppOptions = {}) {
             pathname === '/api/upload' ||
             pathname === '/api/node' ||
             pathname === '/api/nodes' ||
-            pathname === '/api/snake/status')
+            pathname === '/api/snake/status' ||
+            pathname === '/api/snake/leaderboard')
         ) {
           return new Response(null, {
             status: 204,
@@ -476,6 +479,31 @@ export function createApp(options: AppOptions = {}) {
               ...regionCorsHeaders,
             },
           });
+        }
+
+        if (pathname === '/api/snake/leaderboard') {
+          if (request.method !== 'GET') {
+            return new Response(null, {
+              status: 405,
+              headers: { Allow: 'GET, OPTIONS', ...regionCorsHeaders, ...SECURITY_HEADERS },
+            });
+          }
+          const rawLimit = Number(url.searchParams.get('limit') ?? '10');
+          const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(25, Math.floor(rawLimit))) : 10;
+          const now = nowFn();
+          try {
+            const entries = (await options.getSnakeLeaderboard?.(limit)) ?? [];
+            return Response.json(
+              { region: currentRegion, entries, ts: now },
+              { headers: { ...JSON_HEADERS, ...regionCorsHeaders } },
+            );
+          } catch (error) {
+            console.error('Failed to read Snakey leaderboard', error);
+            return Response.json(
+              { region: currentRegion, entries: [], unavailable: true, ts: now },
+              { status: 503, headers: { ...JSON_HEADERS, ...regionCorsHeaders } },
+            );
+          }
         }
 
         if (pathname === '/api/node') {

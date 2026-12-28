@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractClientIp, isPublicIp, normalizeIp, sanitizeTargetHost } from '../src/server/ip.ts';
+import { extractClientIp, extractTrustedClientIp, isPublicIp, normalizeIp, sanitizeTargetHost } from '../src/server/ip.ts';
 
 describe('ip & target validation', () => {
   it('blocks private, loopback, link-local, and metadata IPs from SSRF', () => {
@@ -33,5 +33,42 @@ describe('ip & target validation', () => {
     const info = extractClientIp(headers);
     expect(info.ip).toBe('203.0.113.42');
     expect(info.source).toBe('cf-connecting-ip');
+  });
+
+  it('ignores spoofable cf-connecting-ip and leftmost x-forwarded-for on direct prisma hosts', () => {
+    const directHeaders = new Headers({
+      host: 'jae-tools.fra.prisma.build',
+      'cf-connecting-ip': '198.51.100.99',
+      'cf-ray': 'fake-ray',
+      'prisma-connecting-ip': '203.0.113.7',
+      'x-forwarded-for': '198.51.100.1, 203.0.113.8',
+    });
+    expect(extractTrustedClientIp(directHeaders)).toBe('203.0.113.7');
+
+    const xffOnlyHeaders = new Headers({
+      host: 'jae-tools.fra.prisma.build',
+      'cf-connecting-ip': '198.51.100.99',
+      'x-forwarded-for': '198.51.100.1, 203.0.113.8',
+    });
+    expect(extractTrustedClientIp(xffOnlyHeaders)).toBe('203.0.113.8');
+
+    const socketFallback = new Headers({ host: 'localhost:3000' });
+    expect(extractTrustedClientIp(socketFallback, { address: '::ffff:192.0.2.5' })).toBe('192.0.2.5');
+    expect(extractTrustedClientIp(socketFallback, null)).toBe('unknown');
+
+    const cfHostHeaders = new Headers({
+      host: 'tools.justanother.engineer',
+      'cf-connecting-ip': '203.0.113.42',
+      'cf-ray': 'real-ray-id',
+      'prisma-connecting-ip': '198.51.100.55',
+    });
+    expect(extractTrustedClientIp(cfHostHeaders)).toBe('203.0.113.42');
+
+    const cfHostWithoutRay = new Headers({
+      host: 'tools.justanother.engineer',
+      'cf-connecting-ip': '203.0.113.42',
+      'prisma-connecting-ip': '198.51.100.55',
+    });
+    expect(extractTrustedClientIp(cfHostWithoutRay)).toBe('198.51.100.55');
   });
 });

@@ -526,6 +526,162 @@ describe('snake protections', () => {
     expect(third).toMatchObject({ players: 2, bots: 7, capacity: 128, ts: 6_100 });
     expect(calls).toBe(2);
   });
+
+  it('enforces dead and AFK socket timeouts', async () => {
+    const {
+      SnakeGuard,
+      DEAD_SOCKET_TIMEOUT_MS,
+      AFK_SOCKET_TIMEOUT_MS,
+    } = await import('../src/server/games/snake-guard.ts');
+
+    let clock = 10_000;
+    const guard = new SnakeGuard(() => clock);
+    expect(guard.isDeadTimedOut(null)).toBe(false);
+    const diedAt = clock;
+    clock += DEAD_SOCKET_TIMEOUT_MS - 1;
+    expect(guard.isDeadTimedOut(diedAt)).toBe(false);
+    clock += 1;
+    expect(guard.isDeadTimedOut(diedAt)).toBe(true);
+
+    const activeAt = clock;
+    clock += AFK_SOCKET_TIMEOUT_MS - 1;
+    expect(guard.isAfkTimedOut(activeAt)).toBe(false);
+    clock += 1;
+    expect(guard.isAfkTimedOut(activeAt)).toBe(true);
+  });
+});
+
+describe('snake name validation', () => {
+  it('accepts single-word alphanumeric names without false-positive profanity blocks', async () => {
+    const { validateSnakeName } = await import('../src/shared/snake-name.ts');
+    for (const valid of ['Alice', 'Player99', 'Guest1234', 'Class', 'Classic', 'Hello', 'Shell', 'Assassin', 'Reputation', 'Account', 'Flux', 'Nova']) {
+      expect(validateSnakeName(valid)).toEqual({ ok: true, name: valid });
+    }
+  });
+
+  it('rejects spaces, special characters, emojis, empty strings, and overly long names', async () => {
+    const { validateSnakeName } = await import('../src/shared/snake-name.ts');
+    expect(validateSnakeName('')).toMatchObject({ ok: false, reason: 'empty' });
+    expect(validateSnakeName('   ')).toMatchObject({ ok: false, reason: 'empty' });
+    for (const bad of ['Alice Bob', 'Alice_1', 'Alice-1', 'Alice!', 'Sn@ke', '🐍', 'a'.repeat(21)]) {
+      expect(validateSnakeName(bad)).toMatchObject({ ok: false, reason: 'format' });
+    }
+  });
+
+  it('rejects profanity including uppercase, leetspeak, elongated forms, and digit padding', async () => {
+    const { validateSnakeName } = await import('../src/shared/snake-name.ts');
+    for (const bad of ['fuck', 'F0ck99', 'sh1t', 'fuuuuck', 'ass99', 'caralho', 'bitch', 'Shiiiit', 'p0rra', 'f4gg0t', 'cunt123']) {
+      expect(validateSnakeName(bad)).toMatchObject({ ok: false, reason: 'profanity' });
+    }
+  });
+});
+
+describe('snake score persistence & leaderboard API', () => {
+  it('upserts valid online scores in memory, keeps best score, and ignores bots, zero scores, and bad names', async () => {
+    const { MemorySnakeScoreStore } = await import('../src/server/games/snake-scores.ts');
+    let clock = 1_000;
+    const store = new MemorySnakeScoreStore(() => clock);
+
+    await store.recordRun({ name: 'Alice', score: 0, length: 18 });
+    await store.recordRun({ name: 'Flux', score: 99, length: 200, bot: true });
+    await store.recordRun({ name: 'bad name', score: 88, length: 150 });
+    await store.recordRun({ name: 'fuck123', score: 77, length: 150 });
+    expect(await store.getTopScores(10)).toEqual([]);
+
+    await store.recordRun({ name: 'Alice', score: 42, length: 102 });
+    clock += 500;
+    await store.recordRun({ name: 'alice', score: 20, length: 58 });
+    clock += 500;
+    await store.recordRun({ name: 'ALICE', score: 75, length: 168 });
+    clock += 500;
+    await store.recordRun({ name: 'Nova99', score: 120, length: 258 });
+
+    const top = await store.getTopScores(10);
+    expect(top).toEqual([
+      expect.objectContaining({ name: 'Nova99', score: 120, length: 258, gamesPlayed: 1 }),
+      expect.objectContaining({ name: 'ALICE', score: 75, length: 168, gamesPlayed: 3 }),
+    ]);
+  });
+
+  it('initializes Postgres schema with retry, uses parameterized SQL, and invalidates cache on recordRun', async () => {
+    const { createPgSnakeScoreStore } = await import('../src/server/games/snake-scores.ts');
+    const calls: string[] = [];
+    let transientFailures = 1;
+    const clock = 10_000;
+    let rows: Record<string, unknown>[] = [];
+
+    const mockSql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join('?').trim();
+      calls.push(`${query} :: ${JSON.stringify(values)}`);
+      if (transientFailures > 0) {
+        transientFailures--;
+        const err = new Error('upstream database cold start') as Error & { code?: string };
+        err.code = 'ECONNREFUSED';
+        throw err;
+      }
+      if (query.startsWith('insert into snake_scores')) {
+        rows = [{
+          name: values[1],
+          best_score: values[2],
+          best_length: values[3],
+          games_played: 1,
+          updated_at: new Date(clock).toISOString(),
+        }];
+        return [];
+      }
+      if (query.startsWith('select name')) {
+        return rows;
+      }
+      return [];
+    };
+
+    const store = createPgSnakeScoreStore(mockSql, {
+      now: () => clock,
+      cacheTtlMs: 2_000,
+      retryDelayMs: 0,
+    });
+
+    await store.recordRun({ name: 'Alice', score: 50, length: 118 });
+    const first = await store.getTopScores(5);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ name: 'Alice', score: 50, length: 118, gamesPlayed: 1 });
+
+    const selectCountBefore = calls.filter(c => c.startsWith('select name')).length;
+    await store.getTopScores(5);
+    expect(calls.filter(c => c.startsWith('select name')).length).toBe(selectCountBefore);
+
+    await store.recordRun({ name: 'Bob', score: 90, length: 198 });
+    const afterWrite = await store.getTopScores(5);
+    expect(afterWrite[0]).toMatchObject({ name: 'Bob', score: 90, length: 198 });
+    expect(calls.filter(c => c.startsWith('select name')).length).toBe(selectCountBefore + 1);
+  });
+
+  it('serves read-only GET and OPTIONS /api/snake/leaderboard and rejects POST with 405', async () => {
+    const { createApp } = await import('../src/server/app.ts');
+    const app = createApp({
+      now: () => 12_345,
+      getSnakeLeaderboard: async (limit) => [
+        { name: 'Nova99', score: 120, length: 258, gamesPlayed: limit, updatedAt: '2026-12-28T00:00:00.000Z' },
+      ],
+    });
+
+    const preflight = await app.fetch(new Request('http://localhost:3000/api/snake/leaderboard', { method: 'OPTIONS' }));
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
+
+    const res = await app.fetch(new Request('http://localhost:3000/api/snake/leaderboard?limit=5'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({
+      region: 'local',
+      entries: [{ name: 'Nova99', score: 120, length: 258, gamesPlayed: 5, updatedAt: '2026-12-28T00:00:00.000Z' }],
+      ts: 12_345,
+    });
+
+    const postRes = await app.fetch(new Request('http://localhost:3000/api/snake/leaderboard', { method: 'POST' }));
+    expect(postRes.status).toBe(405);
+    expect(postRes.headers.get('allow')).toBe('GET, OPTIONS');
+  });
 });
 
 
