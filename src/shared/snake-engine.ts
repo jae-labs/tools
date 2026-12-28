@@ -24,14 +24,19 @@ const FOOD_COUNT = 460;
 const MAGNET_RADIUS = 88;
 const MAX_DROPS = 460;
 const DROP_TICKS = 30_000 / TICK_MS;
+export const SAFE_SPAWN_RADIUS = 380;
+export const SAFE_HEAD_RADIUS = 520;
+export const SPAWN_GRACE_TICKS = 60; // 3 seconds at 50ms/tick
 type Drop = Point & { id: number; colour: string; remaining: number };
 
 type Player = {
   powers: Timers; look: number; steps: number; bot: boolean; cooldown: number; id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
-  angle: number; target: number; boosting: boolean; boostTicks: number; length: number;
+  angle: number; target: number; boosting: boolean; boostTicks: number; length: number; spawning: number;
 };
 const near = (a: Point, b: Point, radius: number) =>
   delta(a.x - b.x) ** 2 + delta(a.y - b.y) ** 2 <= radius ** 2;
+const distSq = (a: Point, b: Point) =>
+  delta(a.x - b.x) ** 2 + delta(a.y - b.y) ** 2;
 const pack = ({ x, y }: Point): Position => [Math.round(x), Math.round(y)];
 
 export class SnakeGame {
@@ -54,7 +59,10 @@ export class SnakeGame {
       this.pickups.push({ x, y, kind: POWERS[Math.floor(this.random() * POWERS.length)] });
     }
   }
-  constructor(private random: () => number = Math.random) { this.refill(); this.replenishPowers(); }
+  constructor(private random: () => number = Math.random, private spawnGraceTicks = SPAWN_GRACE_TICKS) {
+    this.refill();
+    this.replenishPowers();
+  }
 
   private refill() {
     // Limit attempts even when the random source repeats.
@@ -67,16 +75,56 @@ export class SnakeGame {
   private spawn() {
     const start = Math.floor(this.random() * 900);
     const live = [...this.players.values()].filter(p => p.alive);
+    const minBodySq = SAFE_SPAWN_RADIUS ** 2;
+    const minHeadSq = SAFE_HEAD_RADIUS ** 2;
+    let best: { x: number; y: number; score: number } | undefined;
+    let chosen: { x: number; y: number } | undefined;
+
     for (let i = 0; i < 900; i++) {
       const index = (start + i * 137) % 900;
       const x = index % 30 * 96, y = Math.floor(index / 30) * 96;
-      // Clear the entire starting trail plus a second of forward travel.
-      const inLane = (point: Point) => Math.abs(delta(point.y - y)) < 60 && Math.abs(delta(point.x - x)) < 220;
-      if (live.some(p => p.body.some(inLane))) continue;
-      const body = Array.from({ length: START_LENGTH }, (_, j) => ({ x: wrap(x - STEP * j), y }));
-      this.food = this.food.filter(f => !body.some(part => near(part, f, RADIUS + 5)));
-      return { body, steps: 0, powers: { vision: 0, shield: 0, giant: 0, magnet: 0 }, angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boosting: false, boostTicks: 0 };
+      // Clear the entire starting trail plus immediate forward travel.
+      const inTightLane = (point: Point) => Math.abs(delta(point.y - y)) < 60 && Math.abs(delta(point.x - x)) < 220;
+      if (live.some(p => p.body.some(inTightLane))) continue;
+      if (live.length === 0) {
+        chosen = { x, y };
+        break;
+      }
+
+      const probes: Point[] = [{ x, y }, { x: wrap(x - 68), y }, { x: wrap(x - 136), y }];
+      let minBodyDistSq = Infinity;
+      let minHeadDistSq = Infinity;
+      let hasWideLaneThreat = false;
+
+      for (const p of live) {
+        const hd = distSq(p.body[0], probes[0]);
+        if (hd < minHeadDistSq) minHeadDistSq = hd;
+        for (const part of p.body) {
+          const dx = delta(part.x - x);
+          const dy = delta(part.y - y);
+          if (Math.abs(dy) < 110 && dx > -260 && dx < 360) hasWideLaneThreat = true;
+          for (const probe of probes) {
+            const d = distSq(part, probe);
+            if (d < minBodyDistSq) minBodyDistSq = d;
+          }
+        }
+      }
+
+      if (!hasWideLaneThreat && minBodyDistSq >= minBodySq && minHeadDistSq >= minHeadSq) {
+        chosen = { x, y };
+        break;
+      }
+      if (!best || minBodyDistSq > best.score) {
+        best = { x, y, score: minBodyDistSq };
+      }
     }
+
+    const spot = chosen ?? best;
+    if (!spot) return;
+    const { x, y } = spot;
+    const body = Array.from({ length: START_LENGTH }, (_, j) => ({ x: wrap(x - STEP * j), y }));
+    this.food = this.food.filter(f => !body.some(part => near(part, f, RADIUS + 5)));
+    return { body, steps: 0, powers: { vision: 0, shield: 0, giant: 0, magnet: 0 }, angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boosting: false, boostTicks: 0, spawning: this.spawnGraceTicks };
   }
 
   join(id: string, name: string, bot = false, appearance?: unknown): boolean {
@@ -129,6 +177,7 @@ export class SnakeGame {
       score,
       boosting: false,
       boostTicks: 0,
+      spawning: 0,
     });
     return true;
   }
@@ -271,6 +320,7 @@ export class SnakeGame {
     const live = [...this.players.values()].filter(p => p.alive);
     for (const p of live) if (p.bot) this.steerBot(p, live);
     for (const p of live) {
+      if (p.spawning > 0) p.spawning--;
       for (const kind of POWERS) if (p.powers[kind]) p.powers[kind]--;
       const diff = p.target - p.angle;
       p.angle += Math.max(-0.3, Math.min(0.3, Math.atan2(Math.sin(diff), Math.cos(diff))));
@@ -291,10 +341,12 @@ export class SnakeGame {
       p.body.length = Math.min(p.body.length, p.length, p.boosting ? visibleLength : Infinity);
     }
     // Resolve every impact against the same frame before scattering food.
+    // Spawning snakes are intangible on both sides so neither side dies accidentally.
     for (const p of live) {
+      if (p.spawning > 0) { p.alive = true; continue; }
       const head = p.body[0];
       p.alive = p.powers.shield > 0 || !live.some(other =>
-        other !== p && other.body.some(part => near(head, part, radius(p) + radius(other))));
+        other !== p && other.spawning <= 0 && other.body.some(part => near(head, part, radius(p) + radius(other))));
     }
     this.collect(live.filter(p => p.alive));
     for (const p of live) {
@@ -331,9 +383,10 @@ export class SnakeGame {
       pickups: this.pickups,
       movingFood: this.movingFood.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour, ...d.from]),
       drops: this.drops.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour]),
-      players: [...this.players.values()].map(({ id, bot, name, colour, powers, alive, score, angle, boosting, body, steps, look, length }) => {
+      players: [...this.players.values()].map(({ id, bot, name, colour, powers, alive, score, angle, boosting, body, steps, look, length, spawning }) => {
         const partial = incremental && alive && steps > 0 && body.length > 64;
         return { id, bot, name, colour, powers, alive, score, angle, boosting, look, length,
+          spawning: spawning > 0 ? spawning : undefined,
           trailLength: partial ? body.length : undefined,
           body: (alive ? partial ? body.slice(0, steps) : body : [body[0]]).map(pack) };
       }) };

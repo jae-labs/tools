@@ -1,5 +1,5 @@
 import { appRoot } from '@prisma/composer';
-import { publicUrl } from '@prisma/composer-prisma-cloud';
+import { publicUrl, rawPostgres } from '@prisma/composer-prisma-cloud';
 import toolsweb from './service.ts';
 
 const REGION_APP_NAMES: Record<string, string> = {
@@ -14,7 +14,8 @@ const REGION_APP_NAMES: Record<string, string> = {
 const appName = REGION_APP_NAMES[process.env.PRISMA_REGION ?? 'eu-central-1'] ?? 'jae-tools';
 
 export default appRoot(appName, ({ provision }) => {
-  const web = provision(toolsweb);
+  const db = provision(rawPostgres({ name: 'snakedb' }));
+  const web = provision(toolsweb, { deps: { db } });
   provision(publicUrl({
     id: 'weburl',
     url: publicUrl.prismaBuild(),

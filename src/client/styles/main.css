@@ -590,21 +590,22 @@ body:has(#snake-game[open]) { overflow: hidden; }
 }
 
 .snake-ranking {
-  right: max(10px, env(safe-area-inset-right)); width: min(46%, 224px); padding: 10px 11px;
-  font-size: clamp(11px, 2.9vw, 12.5px); font-variant-numeric: tabular-nums;
+  right: max(10px, env(safe-area-inset-right)); width: min(44%, 212px); padding: 9px 10px;
+  font-size: clamp(11px, 2.8vw, 12px); font-variant-numeric: tabular-nums;
   background: linear-gradient(155deg, #24165ad1, #0d1033cc);
-  border: 1.5px solid #8c7bff66; border-radius: 18px;
+  border: 1.5px solid #8c7bff66; border-radius: 16px;
   box-shadow: inset 0 1.5px 0 #ffffff2e, 0 6px 18px #04031480;
 }
 .snake-ranking strong {
   display: block; color: #ffec54; font-family: var(--font-snake-display);
-  font-size: 1.15em; font-weight: 400; letter-spacing: .08em;
+  font-size: 1.08em; font-weight: 400; letter-spacing: .07em;
   text-shadow: 0 2px 0 #261257;
 }
 #snake-count { font-size: .88em; font-weight: 600; color: #c8d6f5; }
+.snake-ranking ol { margin: 0; padding: 0; list-style: none; }
 .snake-ranking li {
   display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center;
-  padding: 2.5px 5px; border-radius: 8px; margin-top: 2px; font-weight: 700;
+  padding: 2px 5px; border-radius: 8px; margin-top: 2px; font-weight: 700;
   text-shadow: 0 1px 0 #090620cc;
 }
 .snake-ranking small {
@@ -615,6 +616,51 @@ body:has(#snake-game[open]) { overflow: hidden; }
   background: linear-gradient(90deg, #00f6ff30, #7c5cff22);
   box-shadow: inset 0 0 0 1.5px #57f8ff88;
 }
+
+.snake-alltime-box {
+  width: 100%; text-align: left; padding: 9px 11px;
+  background: #100c34cc; border: 1.5px solid #8c7bff66; border-radius: 16px;
+  box-shadow: inset 0 1px 0 #ffffff1f;
+}
+.snake-alltime-drawer {
+  margin-top: 8px; padding: 9px 11px;
+  background: #101238; border: 1.5px solid #4e499666; border-radius: 14px;
+}
+.snake-alltime-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px;
+}
+.snake-alltime-head strong {
+  color: #ffec54; font-family: var(--font-snake-display); font-size: 13.5px;
+  font-weight: 400; letter-spacing: .07em; text-shadow: 0 2px 0 #261257;
+}
+.snake-alltime-badge {
+  padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700;
+  letter-spacing: .03em; background: #262066; color: #dbe6ff; border: 1px solid #8c7bff66;
+  white-space: nowrap;
+}
+.snake-alltime-badge.is-online { background: #103a28; color: #8dffb8; border-color: #38ff7a88; }
+.snake-alltime-badge.is-offline { background: #472e0a; color: #ffe48c; border-color: #ffcf5488; }
+.snake-alltime-list {
+  margin: 0; padding: 0; list-style: none; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.snake-alltime-list:empty { display: none; }
+.snake-alltime-list li {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center;
+  padding: 2px 6px; border-radius: 8px; margin-top: 2px; font-weight: 700; color: #edf2ff;
+}
+.snake-alltime-list small {
+  color: #b7c8ee; font-family: var(--font-snake-display); font-size: .95em; letter-spacing: .03em;
+}
+.snake-alltime-list li:first-child small { color: #ffec54; }
+.snake-alltime-list b { font-weight: 800; color: #75faff; }
+.snake-alltime-list li.self {
+  background: linear-gradient(90deg, #00f6ff30, #7c5cff22);
+  box-shadow: inset 0 0 0 1.5px #57f8ff88;
+}
+.snake-alltime-note {
+  margin: 6px 0 0; font-size: 11px; font-weight: 600; color: #c7d4f5; text-align: center;
+}
+.snake-alltime-note[hidden] { display: none; }
 
 .snake-viewport { position: absolute; inset: 0; container-type: size; }
 @container (height < 500px) {
@@ -652,12 +698,13 @@ body:has(#snake-game[open]) { overflow: hidden; }
 
 #snake-end, #snake-disconnect {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 16px; background: radial-gradient(circle at 50% 42%, #3d1c8a99, #050416db 72%);
-  backdrop-filter: blur(4px); z-index: 2; padding: 20px;
+  justify-content: safe center; overflow-y: auto; gap: 16px;
+  background: radial-gradient(circle at 50% 42%, #3d1c8a99, #050416db 72%);
+  backdrop-filter: blur(4px); z-index: 2; padding: 14px;
 }
 .snake-end-card, .snake-disconnect-card {
-  position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;
-  width: min(100%, 360px); padding: 24px 22px 22px; border-radius: 28px;
+  position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px;
+  width: min(100%, 372px); padding: 18px 18px 16px; border-radius: 28px;
   background: linear-gradient(165deg, #3c2294, #1b1350 68%, #130e3b);
   border: 2.5px solid #9685ff;
   box-shadow: inset 0 2px 0 #ffffff40, 0 7px 0 #261466, 0 18px 50px #020010dd;

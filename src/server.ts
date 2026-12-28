@@ -1,9 +1,10 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { serve } from 'bun';
+import { serve, SQL, type ServerWebSocket } from 'bun';
 import service from '../service.ts';
 import { createApp, type StaticAssetResult } from './server/app.ts';
 import { TICK_MS } from './shared/snake.ts';
+import { validateSnakeName } from './shared/snake-name.ts';
 import { SnakeGame } from './server/games/snake.ts';
 import { isAllowedSnakeOrigin } from './server/games/snake-origin.ts';
 import {
@@ -12,7 +13,13 @@ import {
   UNJOINED_TIMEOUT_MS,
   MAX_INVALID_MESSAGES,
 } from './server/games/snake-guard.ts';
-import { extractClientIp } from './server/ip.ts';
+import {
+  createPgSnakeScoreStore,
+  MemorySnakeScoreStore,
+  type SnakeScoreStore,
+  type SqlExecutor,
+} from './server/games/snake-scores.ts';
+import { extractTrustedClientIp } from './server/ip.ts';
 
 const CLIENT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'client');
 
@@ -62,12 +69,29 @@ process.on('unhandledRejection', (reason) => {
   console.error('unhandledRejection', reason);
 });
 
+let scoreStore: SnakeScoreStore = new MemorySnakeScoreStore();
+try {
+  const { db } = service.load();
+  if (db?.url) {
+    const sql = new SQL({ url: db.url, max: 1, idleTimeout: 10, prepare: false });
+    const exec: SqlExecutor = async (strings, ...values) => {
+      const rows = await sql(strings, ...values);
+      return rows as Record<string, unknown>[];
+    };
+    scoreStore = createPgSnakeScoreStore(exec);
+  }
+} catch (error) {
+  console.warn('Snakey Postgres binding unavailable; using in-memory leaderboard fallback.', error);
+}
+
 const snake = new SnakeGame();
 const snakeGuard = new SnakeGuard();
 let snakeTimer: ReturnType<typeof setInterval> | null = null;
+let tickCount = 0;
 const app = createApp({
   serveStatic,
   getSnakeStatus: () => snake.status(MAX_SNAKE_CONNECTIONS),
+  getSnakeLeaderboard: (limit) => scoreStore.getTopScores(limit),
 });
 
 type SnakeSocket = {
@@ -76,10 +100,24 @@ type SnakeSocket = {
   joined: boolean;
   lastMessage: number;
   lastRespawn: number;
+  lastActiveAt: number;
+  lastAngle: number | null;
+  lastBoost: boolean | null;
+  diedAt: number | null;
   invalidMessages: number;
   joinTimer: ReturnType<typeof setTimeout> | null;
 };
 
+const activeSockets = new Map<string, ServerWebSocket<SnakeSocket>>();
+
+function persistOnlineScore(name: string, score: number, length: number) {
+  if (score <= 0) return;
+  void scoreStore
+    .recordRun({ name, score, length, bot: false })
+    .catch((error) => {
+      console.error('Failed to persist Snakey score', error);
+    });
+}
 
 const server = serve<SnakeSocket>({
   hostname: '0.0.0.0',
@@ -90,7 +128,7 @@ const server = serve<SnakeSocket>({
       if (!isAllowedSnakeOrigin(request.headers.get('origin'), request.headers.get('host'))) {
         return new Response('Forbidden', { status: 403 });
       }
-      const clientIp = extractClientIp(request.headers, server.requestIP(request)).ip || 'unknown';
+      const clientIp = extractTrustedClientIp(request.headers, server.requestIP(request));
       const admission = snakeGuard.checkUpgrade(clientIp);
       if (!admission.ok) {
         return new Response(admission.message, { status: admission.status });
@@ -102,6 +140,10 @@ const server = serve<SnakeSocket>({
           joined: false,
           lastMessage: 0,
           lastRespawn: 0,
+          lastActiveAt: 0,
+          lastAngle: null,
+          lastBoost: null,
+          diedAt: null,
           invalidMessages: 0,
           joinTimer: null,
         },
@@ -135,27 +177,75 @@ const server = serve<SnakeSocket>({
       let input: { type?: string; name?: unknown; look?: unknown; angle?: unknown; boost?: unknown };
       try { input = JSON.parse(message); } catch { recordInvalid(); return; }
       if (!input || typeof input !== 'object') { recordInvalid(); return; }
-      if (input.type === 'join' && !socket.data.joined && typeof input.name === 'string') {
-        const name = input.name.trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20);
-        if (!name || !snake.join(socket.data.id, name, false, input.look)) {
-          socket.send(JSON.stringify({ type: 'error', message: 'Choose a name or try again when space is available.' }));
+      if (input.type === 'join' && !socket.data.joined) {
+        const validated = validateSnakeName(input.name);
+        if (!validated.ok) {
+          socket.send(JSON.stringify({ type: 'error', message: validated.message }));
+          return;
+        }
+        if (!snake.join(socket.data.id, validated.name, false, input.look)) {
+          socket.send(JSON.stringify({ type: 'error', message: 'Arena is full right now. Try again shortly.' }));
           return;
         }
         if (socket.data.joinTimer) { clearTimeout(socket.data.joinTimer); socket.data.joinTimer = null; }
         socket.data.invalidMessages = 0;
+        socket.data.lastActiveAt = Date.now();
+        socket.data.diedAt = null;
+        socket.data.lastAngle = null;
+        socket.data.lastBoost = null;
+        activeSockets.set(socket.data.id, socket);
         if (!snakeTimer) snake.addBots();
         socket.data.joined = true;
         socket.subscribe('snake');
         socket.send(JSON.stringify({ type: 'joined', id: socket.data.id }));
         server.publish('snake', JSON.stringify(snake.snapshot()));
-        snakeTimer ??= setInterval(() => { snake.tick(); server.publish('snake', JSON.stringify(snake.broadcastFrame())); }, TICK_MS);
+        snakeTimer ??= setInterval(() => {
+          const aliveHumansBefore = new Set<string>();
+          for (const [id, player] of snake.players) {
+            if (!player.bot && player.alive) aliveHumansBefore.add(id);
+          }
+          snake.tick();
+          const now = Date.now();
+          for (const id of aliveHumansBefore) {
+            const player = snake.players.get(id);
+            if (!player || player.alive) continue;
+            const ws = activeSockets.get(id);
+            if (ws) ws.data.diedAt = now;
+            persistOnlineScore(player.name, player.score, player.length);
+          }
+          server.publish('snake', JSON.stringify(snake.broadcastFrame()));
+          if (++tickCount >= 20) {
+            tickCount = 0;
+            for (const [id, ws] of activeSockets) {
+              if (snakeGuard.isDeadTimedOut(ws.data.diedAt)) {
+                ws.close(1000, 'Session timed out after game over');
+              } else if (snake.players.get(id)?.alive && snakeGuard.isAfkTimedOut(ws.data.lastActiveAt)) {
+                ws.close(1000, 'Session timed out due to inactivity');
+              }
+            }
+          }
+        }, TICK_MS);
       } else if (input.type === 'turn') {
         if (!socket.data.joined) { recordInvalid(); return; }
+        if (typeof input.angle === 'number' && Number.isFinite(input.angle) && typeof input.boost === 'boolean') {
+          if (
+            socket.data.lastAngle === null
+            || Math.abs(input.angle - socket.data.lastAngle) > 1e-4
+            || input.boost !== socket.data.lastBoost
+          ) {
+            socket.data.lastActiveAt = Date.now();
+            socket.data.lastAngle = input.angle;
+            socket.data.lastBoost = input.boost;
+          }
+        }
         snake.turn(socket.data.id, input.angle, input.boost);
       } else if (input.type === 'respawn') {
         if (!socket.data.joined) { recordInvalid(); return; }
         if (!snakeGuard.canRespawn(socket.data.lastRespawn)) return;
-        socket.data.lastRespawn = Date.now();
+        const now = Date.now();
+        socket.data.lastRespawn = now;
+        socket.data.diedAt = null;
+        socket.data.lastActiveAt = now;
         snake.respawn(socket.data.id);
       } else {
         recordInvalid();
@@ -163,10 +253,20 @@ const server = serve<SnakeSocket>({
     },
     close(socket) {
       if (socket.data.joinTimer) { clearTimeout(socket.data.joinTimer); socket.data.joinTimer = null; }
+      activeSockets.delete(socket.data.id);
+      const leaving = snake.players.get(socket.data.id);
+      if (leaving && !leaving.bot && leaving.alive && leaving.score > 0) {
+        persistOnlineScore(leaving.name, leaving.score, leaving.length);
+      }
       snakeGuard.onClose(socket.data.ip);
       snake.leave(socket.data.id);
-      if (!snake.players.size && snakeTimer) { clearInterval(snakeTimer); snakeTimer = null; }
-      else server.publish('snake', JSON.stringify(snake.snapshot()));
+      if (!snake.players.size && snakeTimer) {
+        clearInterval(snakeTimer);
+        snakeTimer = null;
+        tickCount = 0;
+      } else {
+        server.publish('snake', JSON.stringify(snake.snapshot()));
+      }
     },
   },
 });

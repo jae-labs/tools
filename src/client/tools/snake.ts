@@ -2,6 +2,7 @@ import { suits } from '../../shared/snake-styles.ts';
 import { detectRegionFromHost, resolveRegionNodes } from '../../shared/regions.ts';
 import { restoreTrail, type Snake, POWERS, TICK_MS, type GameState } from '../../shared/snake.ts';
 import { SnakeGame } from '../../shared/snake-engine.ts';
+import { validateSnakeName } from '../../shared/snake-name.ts';
 import { BACKGROUNDS, DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 import { effects, createRenderer } from './snake-render.ts';
 
@@ -10,6 +11,14 @@ const BEST_STORAGE_KEY = 'snakey-best';
 const DOUBLE_TAP_MS = 340;
 const PROBE_TIMEOUT_MS = 3500;
 const CONNECT_TIMEOUT_MS = 5000;
+
+interface LeaderboardEntry {
+  name: string;
+  score: number;
+  length: number;
+  gamesPlayed: number;
+  updatedAt: string;
+}
 
 interface ServerEntry {
   id: string;
@@ -89,7 +98,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   const initialBg = getBackground(selectedBg);
 
   controls.innerHTML = `
-    <form id="snake-join">
+    <form id="snake-join" novalidate>
       <div class="snake-stage">
         <h2>Snakey</h2>
         <p>Gobble the dots. Grow big. Dodge snakes!</p>
@@ -123,7 +132,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
           </div>
         </div>
         <label for="snake-name">Player name</label>
-        <input id="snake-name" maxlength="20" autocomplete="nickname" placeholder="Pick a name or play as a guest">
+        <input id="snake-name" maxlength="20" pattern="[A-Za-z0-9]{1,20}" autocomplete="nickname" placeholder="Single word, letters &amp; numbers">
         <span id="snake-server-label" class="snake-field-label">Arena server</span>
         <button type="button" id="snake-server-btn" aria-labelledby="snake-server-label snake-server-btn" aria-haspopup="dialog">
           <span class="snake-server-btn-code"></span>
@@ -139,6 +148,13 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
           Play
         </button>
         <p id="snake-status" role="status"></p>
+        <details id="snake-alltime-details" class="snake-guide">
+          <summary>All-time ranking</summary>
+          <div class="snake-alltime-drawer">
+            <ol id="snake-lobby-ranking" class="snake-alltime-list"></ol>
+            <p id="snake-lobby-ranking-note" class="snake-alltime-note">Only online matches are saved.</p>
+          </div>
+        </details>
         <details class="snake-guide">
           <summary>Power-ups &amp; tricks</summary>
           <div>
@@ -180,8 +196,8 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         <div id="snake-effects"></div>
         <span id="snake-connection" role="status"></span>
       </div>
-      <aside class="snake-ranking">
-        <strong>LEADERBOARD</strong>
+      <aside class="snake-ranking" aria-label="Live arena ranking">
+        <strong>LIVE RANKING</strong>
         <span id="snake-count" class="block"></span>
         <ol id="snake-leaderboard" class="mt-1"></ol>
       </aside>
@@ -210,6 +226,14 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
             </div>
           </div>
           <p id="snake-end-motivation" class="snake-end-motivation"></p>
+          <section class="snake-alltime-box" aria-label="All-time ranking">
+            <div class="snake-alltime-head">
+              <strong>ALL-TIME TOP</strong>
+              <span id="snake-alltime-status" class="snake-alltime-badge"></span>
+            </div>
+            <ol id="snake-alltime-board" class="snake-alltime-list"></ol>
+            <p id="snake-alltime-note" class="snake-alltime-note" hidden></p>
+          </section>
           <button type="button" id="snake-respawn" class="snake-btn snake-btn-gold snake-end-cta">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4Q5 1 8 3L21 11Q23 12 21 14L8 22Q5 24 5 20Z" fill="currentColor"/></svg>
             PLAY AGAIN
@@ -386,9 +410,103 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         selectedServerId = s.id;
         userPickedServer = true;
         renderServerUi();
+        void refreshAllTimeLeaderboard();
         serverDialog.close();
       };
       serverGrid.append(tile);
+    }
+  }
+
+  let allTimeEntries: LeaderboardEntry[] = [];
+  let allTimeUnavailable = false;
+  let allTimeController: AbortController | null = null;
+  let allTimeRetryTimer = 0;
+
+  function renderAllTimeList(listEl: HTMLOListElement, entries: LeaderboardEntry[], maxRows: number, highlightName: string) {
+    listEl.replaceChildren();
+    const matchKey = highlightName.trim().toLowerCase();
+    for (const [idx, entry] of entries.slice(0, maxRows).entries()) {
+      const li = document.createElement('li');
+      if (matchKey && entry.name.toLowerCase() === matchKey) li.classList.add('self');
+      const pos = document.createElement('small');
+      pos.textContent = String(idx + 1).padStart(2, '0');
+      const label = document.createElement('span');
+      label.className = 'truncate';
+      label.textContent = entry.name;
+      const pts = document.createElement('b');
+      pts.textContent = String(entry.score);
+      li.append(pos, label, pts);
+      listEl.append(li);
+    }
+  }
+
+  function renderAllTimeUi() {
+    const lobbyList = controls.querySelector<HTMLOListElement>('#snake-lobby-ranking');
+    const lobbyNote = controls.querySelector<HTMLElement>('#snake-lobby-ranking-note');
+    if (lobbyList && lobbyNote) {
+      renderAllTimeList(lobbyList, allTimeEntries, 10, name.value);
+      if (allTimeUnavailable) {
+        lobbyNote.textContent = 'All-time ranking is unavailable right now.';
+      } else if (allTimeEntries.length === 0) {
+        lobbyNote.textContent = 'No online scores saved yet — be the first!';
+      } else {
+        lobbyNote.textContent = 'Only online matches are saved.';
+      }
+    }
+
+    const endList = output.querySelector<HTMLOListElement>('#snake-alltime-board');
+    const endStatus = output.querySelector<HTMLElement>('#snake-alltime-status');
+    const endNote = output.querySelector<HTMLElement>('#snake-alltime-note');
+    if (endList && endStatus && endNote) {
+      renderAllTimeList(endList, allTimeEntries, 5, nickname);
+      endStatus.classList.remove('is-online', 'is-offline');
+      if (playMode === 'offline') {
+        endStatus.textContent = 'Offline · Not saved';
+        endStatus.classList.add('is-offline');
+        endNote.textContent = 'Offline run — play online to save scores to the ranking.';
+        endNote.hidden = false;
+      } else if (allTimeUnavailable) {
+        endStatus.textContent = 'Unavailable';
+        endNote.textContent = 'Ranking could not be loaded right now.';
+        endNote.hidden = false;
+      } else {
+        endStatus.textContent = 'Online · Saved';
+        endStatus.classList.add('is-online');
+        endNote.textContent = allTimeEntries.length === 0 ? 'No online scores saved yet — be the first!' : '';
+        endNote.hidden = allTimeEntries.length > 0;
+      }
+    }
+  }
+
+  async function refreshAllTimeLeaderboard() {
+    allTimeController?.abort();
+    const controller = new AbortController();
+    allTimeController = controller;
+    try {
+      const target = new URL('/api/snake/leaderboard?limit=10', activeServer().url).toString();
+      const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+      const combined = typeof AbortSignal.any === 'function' ? AbortSignal.any([controller.signal, timeout]) : controller.signal;
+      const res = await fetch(target, { signal: combined, cache: 'no-store' });
+      if (controller.signal.aborted) return;
+      if (!res.ok) {
+        allTimeUnavailable = true;
+        renderAllTimeUi();
+        return;
+      }
+      const data = (await res.json()) as { entries?: unknown };
+      if (controller.signal.aborted) return;
+      const list = Array.isArray(data.entries) ? data.entries : [];
+      allTimeEntries = list.filter((item): item is LeaderboardEntry => (
+        Boolean(item) && typeof item === 'object'
+        && typeof (item as LeaderboardEntry).name === 'string'
+        && typeof (item as LeaderboardEntry).score === 'number'
+      ));
+      allTimeUnavailable = false;
+      renderAllTimeUi();
+    } catch {
+      if (controller.signal.aborted) return;
+      allTimeUnavailable = true;
+      renderAllTimeUi();
     }
   }
 
@@ -456,6 +574,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
 
     void runPass(false).then(() => {
       if (controller.signal.aborted) return;
+      void refreshAllTimeLeaderboard();
       secondProbeTimer = window.setTimeout(() => {
         if (controller.signal.aborted) return;
         void runPass(true).finally(() => {
@@ -467,6 +586,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
 
   renderServerUi();
   probeServers();
+  void refreshAllTimeLeaderboard();
 
   serverBtn.onclick = () => {
     if (serverBtn.disabled) return;
@@ -499,6 +619,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     timers.append(badge);
     return { badge, kind };
   });
+  const spawnBadge = document.createElement('div');
+  spawnBadge.style.color = '#79f8ff';
+  timers.append(spawnBadge);
   const stats = output.querySelector<HTMLElement>('#snake-stats')!;
   const connection = output.querySelector<HTMLElement>('#snake-connection')!;
   const lobbyBest = controls.querySelector<HTMLElement>('#snake-lobby-best')!;
@@ -593,6 +716,16 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         ? `Your best is ${bestScore} — one more round to beat it!`
         : 'Gobble those glowing trails and climb the board!';
     }
+    renderAllTimeUi();
+    clearTimeout(allTimeRetryTimer);
+    if (playMode === 'online') {
+      void refreshAllTimeLeaderboard();
+      if (me.score > 0) {
+        allTimeRetryTimer = window.setTimeout(() => {
+          void refreshAllTimeLeaderboard();
+        }, 350);
+      }
+    }
   }
 
   function setConnectionBadge(state: 'idle' | 'connecting' | 'retrying' | 'online' | 'offline' | 'disconnected') {
@@ -672,10 +805,16 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       const label = remaining ? `${effects[kind].name} ${Math.ceil(remaining * TICK_MS / 1000)}s` : '';
       if (badge.textContent !== label) badge.textContent = label;
     }
+    const spawnRemaining = alive ? (me.spawning ?? 0) : 0;
+    const spawnLabel = spawnRemaining > 0 ? `Spawn Safe ${Math.ceil(spawnRemaining * TICK_MS / 1000)}s` : '';
+    if (spawnBadge.textContent !== spawnLabel) spawnBadge.textContent = spawnLabel;
     render.update(state, playerId);
-    const top = ranked.slice(0, 5);
-    if (alive && !top.includes(me)) top.push(me);
-    const ranking = JSON.stringify(top.map(p => [p.id, p.score, ranked.indexOf(p), p === me]));
+    const boardPlayers = state.players
+      .filter(p => p.alive || p.id === playerId)
+      .sort((a, b) => b.score - a.score || Number(b.alive) - Number(a.alive));
+    const top = boardPlayers.slice(0, 5);
+    if (!top.includes(me)) top.push(me);
+    const ranking = JSON.stringify(top.map(p => [p.id, p.score, boardPlayers.indexOf(p), p === me]));
     count.textContent = `${humans} ${humans === 1 ? 'player' : 'players'} · ${bots} ${bots === 1 ? 'bot' : 'bots'}`;
     if (ranking === lastRanking) return;
     lastRanking = ranking;
@@ -687,7 +826,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       label.textContent = p.name + (p.bot ? ' [BOT]' : p.id === playerId ? ' (you)' : '');
       label.style.color = p.colour;
       const position = document.createElement('small');
-      position.textContent = String(ranked.indexOf(p) + 1).padStart(2, '0');
+      position.textContent = String(boardPlayers.indexOf(p) + 1).padStart(2, '0');
       row.classList.toggle('self', p === me);
       row.append(position, label, String(p.score));
       board.append(row);
@@ -780,8 +919,12 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     name.disabled = serverBtn.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = false;
     board.replaceChildren();
     for (const { badge } of badges) badge.textContent = '';
+    spawnBadge.textContent = '';
     setConnectionBadge('idle');
     renderLobbyBest();
+    clearTimeout(allTimeRetryTimer);
+    allTimeRetryTimer = 0;
+    void refreshAllTimeLeaderboard();
     stats.textContent = count.textContent = '';
     retryBtn.disabled = false;
     retryBtn.textContent = 'RETRY';
@@ -863,11 +1006,23 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     }
   }
 
+  name.addEventListener('input', () => {
+    if (status.textContent) status.textContent = '';
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (playMode !== 'idle') return;
-    nickname = (name.value.trim() || 'Guest' + Math.floor(1000 + Math.random() * 9000)).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20);
-    if (!nickname) { status.textContent = 'Enter a name using letters or numbers'; return; }
+    if (!name.value.trim()) {
+      nickname = 'Guest' + Math.floor(1000 + Math.random() * 9000);
+    } else {
+      const validated = validateSnakeName(name.value);
+      if (!validated.ok) {
+        status.textContent = validated.message;
+        name.focus();
+        return;
+      }
+      nickname = validated.name;
+    }
     status.textContent = '';
     if (serverDialog.open) serverDialog.close();
     name.disabled = serverBtn.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = true;
@@ -958,7 +1113,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   window.addEventListener('offline', handleBrowserOffline);
   return () => {
     probeController?.abort();
+    allTimeController?.abort();
     clearTimeout(secondProbeTimer);
+    clearTimeout(allTimeRetryTimer);
     clearInterval(animation);
     exit();
     window.removeEventListener('blur', resetInput);

@@ -1,6 +1,6 @@
 import { face, segment } from './snake-art.ts';
 import { suits, styleId } from '../../shared/snake-styles.ts';
-import { POWERS, type Snake, radius, orbColour, type Power, SIZE, RADIUS, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { POWERS, type Snake, radius, orbColour, type Power, SIZE, RADIUS, START_LENGTH, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
 import { DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 
 export const effects = {
@@ -12,9 +12,11 @@ export const effects = {
 const tau = Math.PI * 2;
 const RADAR_RANGE = 960;
 const CLOSE_THREAT_RANGE = 380;
+type Explosion = { x: number; y: number; colour: string; accent: string; start: number; scale: number; nodes: Position[] };
 
 export function createRenderer(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!;
+  const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const patternCache = new Map<BackgroundId, CanvasPattern>();
   let bgId: BackgroundId = DEFAULT_BACKGROUND_ID;
   const getPattern = (id: BackgroundId) => {
@@ -26,6 +28,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     return pattern;
   };
   const bursts: { point: Position; colour: string; start: number; death: boolean }[] = [];
+  const explosions: Explosion[] = [];
+  let shakeStart = 0;
+  let shakePower = 0;
   let previous: GameState | undefined;
   let state: GameState | undefined;
   let received = 0;
@@ -37,6 +42,23 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, tau);
     ctx.fill();
+  }
+
+  function star(x: number, y: number, r: number, rot: number, colour: string) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const len = i % 2 === 0 ? r : r * 0.34;
+      const a = i * Math.PI / 4;
+      if (i === 0) ctx.moveTo(Math.cos(a) * len, Math.sin(a) * len);
+      else ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
 
   const flashes: { kind: Power; id: string; start: number }[] = [];
@@ -75,6 +97,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   function creature(p: Pick<Snake, 'body' | 'colour' | 'look' | 'length' | 'angle' | 'boosting'> & Partial<Snake>,
     cx: number, cy: number, halfW: number, halfH: number, now: number) {
     const { colour, body } = p;
+    const spawning = (p.spawning ?? 0) > 0;
+    if (spawning) {
+      ctx.save();
+      ctx.globalAlpha = 0.42 + 0.22 * Math.sin(now / ((p.spawning ?? 0) <= 20 ? 55 : 95));
+    }
     const trail = new Path2D();
     let lastX = Infinity, lastY = Infinity;
     for (const [a, b] of body) {
@@ -116,7 +143,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     const step = Math.max(2, Math.round(size / (p.boosting ? 7 : 6)));
     for (let i = body.length - 1; i >= 1; i--) {
       const x = delta(body[i][0] - cx), y = delta(body[i][1] - cy);
-      if (Math.abs(x) > halfW + 54 || Math.abs(y) > halfH + 54) continue;
+      if (Math.abs(x) > halfW + 76 || Math.abs(y) > halfH + 76) continue;
       const wave = .5 + .5 * Math.sin(phase - i * .55);
       dot(x, y, size * (.42 + .24 * wave), shield ? '#ffffff33' : colour + '55');
       if (i % step) continue;
@@ -138,7 +165,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
         ctx.strokeStyle = '#ff59a7'; ctx.lineWidth = 2; ctx.globalAlpha = Math.sin(t * Math.PI) * .75;
         ctx.beginPath(); ctx.arc(0, 0, size + 96 * (1 - t), t * tau, t * tau + 4.5); ctx.stroke();
       }
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = spawning ? 0.42 + 0.22 * Math.sin(now / ((p.spawning ?? 0) <= 20 ? 55 : 95)) : 1;
     }
     if (p.powers?.vision) {
       ctx.save(); ctx.rotate(p.angle);
@@ -150,6 +177,17 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       ctx.beginPath(); ctx.arc(0,0,60 + pulse * 30,-.55,.55); ctx.stroke(); ctx.restore();
     }
     ctx.scale(size / RADIUS, size / RADIUS);
+    if (spawning) {
+      ctx.save();
+      ctx.rotate(now / 450);
+      ctx.setLineDash([7, 6]);
+      ctx.strokeStyle = '#79f8ffcc';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 27, 0, tau);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (shield) {
       dot(0, 0, 26, '#41eaff33');
       ctx.strokeStyle = '#8affff'; ctx.lineWidth = 2; ctx.stroke();
@@ -160,6 +198,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     face(ctx, suit, now, shield);
     ctx.restore();
     ctx.restore();
+    if (spawning) ctx.restore();
   }
 
   let zoom = 1, lastPaint = 0;
@@ -195,7 +234,19 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     const scale = Math.min(Math.min(1.35, Math.max(.68, Math.min(w, h) / 840)) * zoom, 2600 / Math.max(w, h));
     const halfW = w / scale / 2, halfH = h / scale / 2;
     const bg = getBackground(bgId);
-    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, w * dpr / 2, h * dpr / 2);
+    let shakeX = 0, shakeY = 0;
+    if (!reducedMotion && shakeStart > 0) {
+      const dt = now - shakeStart;
+      if (dt < 340) {
+        const decay = 1 - dt / 340;
+        const mag = shakePower * decay * decay;
+        shakeX = Math.sin(now * 0.085) * mag;
+        shakeY = Math.cos(now * 0.115) * mag;
+      } else {
+        shakeStart = 0;
+      }
+    }
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, w * dpr / 2 + shakeX * dpr, h * dpr / 2 + shakeY * dpr);
     ctx.save();
     ctx.translate(-cx, -cy);
     ctx.fillStyle = getPattern(bg.id);
@@ -282,10 +333,96 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       const x = delta(point[0] - cx), y = delta(point[1] - cy);
       if (Math.abs(x) > halfW + 90 || Math.abs(y) > halfH + 90) continue;
       ctx.globalAlpha = 1 - age;
-      dot(x, y, (death ? 20 : 8) * (1 - age), '#fff');
+      dot(x, y, (death ? 22 : 8) * (1 - age), '#fff');
       for (let j = 0; j < 10; j++) {
-        const reach = (death ? 82 : 28) * Math.sqrt(age) * (.7 + .3 * (j % 2));
-        dot(x + Math.cos(j * 2.4) * reach, y + Math.sin(j * 2.4) * reach, (1 - age) * 5, colour);
+        const reach = (death ? 92 : 28) * Math.sqrt(age) * (.7 + .3 * (j % 2));
+        dot(x + Math.cos(j * 2.4) * reach, y + Math.sin(j * 2.4) * reach, (1 - age) * (death ? 5.5 : 5), colour);
+      }
+    }
+    ctx.globalAlpha = 1;
+    for (let i = explosions.length - 1; i >= 0; i--) {
+      const exp = explosions[i];
+      const elapsed = Math.max(0, now - exp.start);
+      const age = elapsed / 1050;
+      if (age >= 1) { explosions.splice(i, 1); continue; }
+
+      // Staggered chain-pop blasts along the dying snake's body.
+      for (let n = 0; n < exp.nodes.length; n++) {
+        const nodeAge = (elapsed - n * 14) / 560;
+        if (nodeAge < 0 || nodeAge >= 1) continue;
+        const nx = delta(exp.nodes[n][0] - cx), ny = delta(exp.nodes[n][1] - cy);
+        if (Math.abs(nx) > halfW + 100 || Math.abs(ny) > halfH + 100) continue;
+        ctx.globalAlpha = 1 - nodeAge;
+        dot(nx, ny, 28 * (1 - nodeAge), '#fff9cf');
+        ctx.strokeStyle = n % 2 === 0 ? exp.colour : exp.accent;
+        ctx.lineWidth = 3.2 * (1 - nodeAge);
+        ctx.beginPath();
+        ctx.arc(nx, ny, 12 + 46 * Math.sqrt(nodeAge), 0, tau);
+        ctx.stroke();
+        const reach = 58 * Math.sqrt(nodeAge);
+        for (let k = 0; k < 6; k++) {
+          const a = k * (tau / 6) + n * 0.7;
+          dot(nx + Math.cos(a) * reach, ny + Math.sin(a) * reach, 4.2 * (1 - nodeAge), k % 2 ? '#ffffff' : exp.colour);
+        }
+      }
+
+      const ex = delta(exp.x - cx), ey = delta(exp.y - cy);
+      if (Math.abs(ex) > halfW + 320 * exp.scale || Math.abs(ey) > halfH + 320 * exp.scale) continue;
+      const easeOut = 1 - (1 - age) ** 3;
+
+      // White-hot radial core flash.
+      if (age < 0.45) {
+        const tCore = age / 0.45;
+        const rCore = 135 * exp.scale * (0.35 + 0.65 * Math.sqrt(tCore));
+        ctx.globalAlpha = 1 - tCore;
+        const flash = ctx.createRadialGradient(ex, ey, 0, ex, ey, rCore);
+        flash.addColorStop(0, '#ffffff');
+        flash.addColorStop(0.32, '#fff38c');
+        flash.addColorStop(0.65, exp.colour + 'cc');
+        flash.addColorStop(1, exp.colour + '00');
+        dot(ex, ey, rCore, flash);
+      }
+
+      // Three concentric shockwave rings.
+      ctx.globalAlpha = (1 - age) * 0.92;
+      ctx.strokeStyle = exp.colour;
+      ctx.lineWidth = (1 - age) * 10 * exp.scale;
+      ctx.beginPath();
+      ctx.arc(ex, ey, (20 + 230 * easeOut) * exp.scale, 0, tau);
+      ctx.stroke();
+
+      ctx.globalAlpha = (1 - age) * 0.88;
+      ctx.strokeStyle = exp.accent;
+      ctx.lineWidth = (1 - age) * 6 * exp.scale;
+      ctx.beginPath();
+      ctx.arc(ex, ey, (14 + 175 * easeOut) * exp.scale, 0, tau);
+      ctx.stroke();
+
+      if (age < 0.65) {
+        const tIn = age / 0.65;
+        ctx.globalAlpha = (1 - tIn) * 0.95;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = (1 - tIn) * 4.5;
+        ctx.beginPath();
+        ctx.arc(ex, ey, (10 + 125 * Math.sqrt(tIn)) * exp.scale, 0, tau);
+        ctx.stroke();
+      }
+
+      // 32 outward sparks and rotated 4-point arcade stars.
+      const palette = [exp.colour, exp.accent, '#ffec54', '#ffffff'];
+      ctx.globalAlpha = 1 - age;
+      for (let j = 0; j < 32; j++) {
+        const angle = j * (tau / 32) + Math.sin(j * 1.9 + exp.x * 0.01) * 0.14;
+        const speed = (90 + ((j * 53) % 186)) * exp.scale;
+        const dist = speed * easeOut;
+        const px = ex + Math.cos(angle) * dist;
+        const py = ey + Math.sin(angle) * dist;
+        const col = palette[j % palette.length];
+        if (j % 3 === 0) {
+          star(px, py, (11 + (j % 4) * 2.4) * (1 - age * 0.72) * Math.min(1.4, exp.scale), angle + age * 4.5, col);
+        } else {
+          dot(px, py, (6.5 + (j % 3) * 1.8) * (1 - age * 0.8) * Math.min(1.3, exp.scale), col);
+        }
       }
     }
     ctx.globalAlpha = 1;
@@ -456,6 +593,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       previous = state;
       state = next;
       received = performance.now();
+      const me = next.players.find(p => p.id === id);
       for (const p of next.players) {
         const before = previous?.players.find(old => old.id === p.id);
         if (before?.alive && p.alive) {
@@ -467,12 +605,31 @@ export function createRenderer(canvas: HTMLCanvasElement) {
         if (p.alive) {
           bursts.push({ point: p.body[0], colour: p.colour, start: received, death: false });
         } else {
-          for (let i = 0; i < before.body.length; i += 4) {
+          const snakeLen = before.length ?? before.body.length;
+          const scale = Math.min(2.2, 1 + Math.max(0, snakeLen - START_LENGTH) / 140);
+          const accent = suits[styleId(before.look)].accent || '#ffec54';
+          const nodeCount = Math.min(24, before.body.length);
+          const nodes: Position[] = [];
+          for (let n = 0; n < nodeCount; n++) {
+            nodes.push(before.body[Math.round(n * (before.body.length - 1) / Math.max(1, nodeCount - 1))]);
+          }
+          explosions.push({ x: before.body[0][0], y: before.body[0][1], colour: p.colour, accent, start: received, scale, nodes });
+          if (!reducedMotion) {
+            if (p.id === id) {
+              shakeStart = received;
+              shakePower = 13 * Math.min(1.4, scale);
+            } else if (me && Math.hypot(delta(before.body[0][0] - me.body[0][0]), delta(before.body[0][1] - me.body[0][1])) < 700) {
+              shakeStart = received;
+              shakePower = 8 * Math.min(1.4, scale);
+            }
+          }
+          for (let i = 0; i < before.body.length; i += 3) {
             bursts.push({ point: before.body[i], colour: p.colour, start: received, death: true });
           }
         }
       }
       if (bursts.length > 256) bursts.splice(0, bursts.length - 256);
+      if (explosions.length > 20) explosions.splice(0, explosions.length - 20);
       if (!frame) frame = requestAnimationFrame(paint);
     },
     stop() {
@@ -480,6 +637,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       zoom = 1; lastPaint = 0;
       flashes.length = 0;
       bursts.length = 0;
+      explosions.length = 0;
+      shakeStart = 0;
+      shakePower = 0;
       frame = 0;
       previous = state = undefined;
     },

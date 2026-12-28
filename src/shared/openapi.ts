@@ -705,6 +705,26 @@ export const API_ENDPOINTS: readonly ApiEndpointSpec[] = [
     params: [],
   },
   {
+    id: 'get-snake-leaderboard',
+    method: 'GET',
+    path: '/api/snake/leaderboard',
+    tag: 'speed',
+    summary: 'Snakey persisted online leaderboard',
+    description: 'Returns the top persisted online Snakey scores stored in Postgres for this region.',
+    responseType: 'application/json',
+    responseSummary: 'JSON object with `region`, `entries` array, and `ts`.',
+    params: [
+      {
+        name: 'limit',
+        in: 'query',
+        type: 'number',
+        description: 'Maximum leaderboard entries to return (`1` to `25`).',
+        defaultValue: '10',
+        example: '10',
+      },
+    ],
+  },
+  {
     id: 'get-download',
     method: 'GET',
     extraMethods: ['HEAD'],
