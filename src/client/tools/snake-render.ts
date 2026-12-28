@@ -1,4 +1,4 @@
-import { radius, orbColour, type Power, SIZE, RADIUS, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { POWERS, type Look, type Snake, radius, orbColour, type Power, SIZE, RADIUS, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
 
 export const effects = {
   vision: { name: 'Wide View', colour: '#b997ff', icon: 'M-14 0 Q0 -19 14 0 Q0 19 -14 0 Z M4 0 A4 4 0 1 1 -4 0 A4 4 0 1 1 4 0' },
@@ -81,30 +81,53 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     ctx.fill();
   }
 
-  function helmet(colour: string, boosting: boolean) {
-    ctx.save();
-    ctx.lineJoin = 'round';
-    const plate = (points: number[], fill: string, edge: string) => {
-      ctx.beginPath();
-      ctx.moveTo(points[0], points[1]);
-      for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
-      ctx.closePath();
-      ctx.fillStyle = fill; ctx.fill();
-      ctx.strokeStyle = edge; ctx.lineWidth = 1.6; ctx.stroke();
-    };
-    dot(0, 0, 23, colour + '24');
-    for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.scale(1, side);
-      plate([-4, 8, -23, 19, -9, 17, 5, 11], '#321348', colour);
-      ctx.restore();
+  function head(colour: string, look: Look, local: boolean) {
+    dot(0, 0, RADIUS, colour);
+    dot(0, 0, RADIUS - 2, '#0b0c23');
+    dot(0, 0, RADIUS - 2, colour + (look.shape === 'worm' ? 'aa' : '48'));
+    if (look.gear === 'helmet') {
+      ctx.fillStyle = colour;
+      ctx.fill(new Path2D('M-11 -7 Q-4 -14 6 -10 L2 0 L6 10 Q-4 14 -11 7 Z'));
+      ctx.fillStyle = '#090e20';
+      ctx.fill(new Path2D('M2 -10 Q18 0 2 10 L-3 0 Z'));
+      ctx.strokeStyle = local ? '#fff' : colour;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = colour; ctx.shadowBlur = 6;
+      ctx.stroke(new Path2D('M5 -6 Q10 0 5 6'));
+      ctx.shadowBlur = 0;
+    } else {
+      for (const side of [-1, 1]) {
+        dot(4, side * 5, 3.8, '#fff');
+        dot(5.5, side * 5, 2.2, '#09091a');
+      }
+      if (look.gear === 'hat') {
+        ctx.fillStyle = '#121129'; ctx.strokeStyle = colour; ctx.lineWidth = 2;
+        const hat = new Path2D('M-3 -9 L-17 -11 L-17 11 L-3 9 Z M-3 -14 L-3 14');
+        ctx.fill(hat); ctx.stroke(hat);
+        ctx.fillStyle = colour; ctx.fillRect(-10, -9, 4, 18);
+      }
     }
-    plate([-13,-9, -6,-15, 7,-14, 16,-7, 16,7, 7,14, -6,15, -13,9], '#151331', colour);
-    plate([-11,-6, -6,-11, 0,-11, -4,0, 0,11, -6,11, -11,6], colour, '#fff');
-    plate([2,-12, 12,-7, 14,0, 12,7, 2,12, 6,0], '#050514', '#998bfa');
-    ctx.shadowColor = '#00ffff';
-    ctx.shadowBlur = boosting ? 14 : 7;
-    plate([5,-9, 11,-5, 12,0, 11,5, 5,9, 8,0], '#fff', '#00ffff');
+  }
+
+  const flashes: { kind: Power; id: string; start: number }[] = [];
+  function background(now: number, cx: number, cy: number, w: number, h: number) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 3; i++) {
+      const x = w * Math.sin(now / 9400 + i * 2), y = h * Math.cos(now / 7100 + i * 3);
+      const r = Math.max(w, h) * .95;
+      const light = ctx.createRadialGradient(x, y, 0, x, y, r);
+      light.addColorStop(0, ['#00dfff20', '#fb12892a', '#7145ff33'][i]);
+      light.addColorStop(1, '#00000000');
+      dot(x, y, r, light);
+    }
+    for (let i = 0; i < 380; i++) {
+      const x = delta(i * 587 - cx + now * .012), y = delta(i * i * 73 - cy - now * .005);
+      if (Math.abs(x) > w || Math.abs(y) > h) continue;
+      ctx.globalAlpha = .3 + .22 * Math.sin(i + now / 450);
+      ctx.fillStyle = i % 2 ? '#ee84ff' : '#59faff';
+      ctx.fillRect(x, y, i % 11 ? 2 : 11, 1.6);
+    }
     ctx.restore();
   }
 
@@ -136,6 +159,84 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     ctx.beginPath(); ctx.arc(0, 0, r - 5, 3.65, 4.36); ctx.stroke();
     ctx.rotate(now / 900);
     dot(r + 4, 0, 2.4, '#fff'); dot(-r - 4, 0, 2.4, colour);
+    ctx.restore();
+  }
+
+  function creature(p: Pick<Snake, 'body' | 'colour' | 'look' | 'length' | 'angle' | 'boosting'> & Partial<Snake>,
+    local: boolean, cx: number, cy: number, halfW: number, halfH: number, now: number) {
+    const { colour, body } = p;
+    const trail = new Path2D();
+    let lastX = Infinity, lastY = Infinity;
+    for (const [a, b] of body) {
+      const x = delta(a - cx), y = delta(b - cy);
+      // Never join the two distant sides of the camera across a seam.
+      if (Math.abs(x - lastX) > SIZE / 2 || Math.abs(y - lastY) > SIZE / 2) trail.moveTo(x, y);
+      else trail.lineTo(x, y);
+      lastX = x; lastY = y;
+    }
+    ctx.lineCap = ctx.lineJoin = 'round';
+    const stroke = (width: number, ink: string) => {
+      ctx.lineWidth = width; ctx.strokeStyle = ink; ctx.stroke(trail);
+    };
+    const size = radius(p);
+    const look = p.look ?? { shape: 'snake', build: 'regular', gear: local ? 'helmet' : 'none' };
+    const worm = look.shape === 'worm';
+    const phase = now / (p.boosting ? 68 : 230);
+    const pulse = .5 + .5 * Math.sin(phase);
+    stroke(size * (p.boosting ? 4 : 3.1) + pulse * 6, colour + '14');
+    stroke(size * 2.5 + pulse * 5, colour + (p.boosting ? '66' : '30'));
+    if (p.powers?.shield) stroke(size * 2 + 6, '#60eaffaa');
+    stroke(size * (worm ? 1.55 : 2), colour);
+    stroke(size * (worm ? 1.55 : 2) - 4, '#080821');
+    for (let i = body.length - 1; i >= 1; i--) {
+      const x = delta(body[i][0] - cx), y = delta(body[i][1] - cy);
+      if (Math.abs(x) > halfW + 54 || Math.abs(y) > halfH + 54) continue;
+      const wave = .5 + .5 * Math.sin(phase - i * .55);
+      if (worm) {
+        if (i % Math.max(1, Math.round(size / 9))) continue;
+        dot(x, y, size, colour);
+        dot(x, y, size * .9, '#100b26');
+        dot(x, y, size * .86, colour + 'aa');
+        dot(x - size * .32, y - size * .36, size * .22, '#ffffffaa');
+        continue;
+      }
+      if (p.length >= 50 && i % 3 === 0) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.atan2(delta(body[i-1][1] - body[i][1]), delta(body[i-1][0] - body[i][0])));
+        ctx.strokeStyle = colour; ctx.lineWidth = 2;
+        for (const side of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(-4, side * size * .87); ctx.lineTo(3, side * size * .54);
+          if (p.length >= 120) ctx.lineTo(-5, side * size * .28);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      const r = size * (.33 + .14 * wave);
+      dot(x, y, size * .72, colour + '30');
+      dot(x, y, r, colour);
+      dot(x - 1, y - 1, r * (p.boosting ? .76 : .44), '#ffffffcc');
+    }
+    ctx.save();
+    ctx.translate(delta(body[0][0] - cx), delta(body[0][1] - cy));
+    ctx.rotate(p.angle);
+    if (p.powers?.magnet) {
+      ctx.strokeStyle = '#ff59a780'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 42 + (now % 900) / 14, 0, tau); ctx.stroke();
+    }
+    ctx.scale(size / RADIUS, size / RADIUS);
+    if (p.powers?.shield) {
+      dot(0, 0, 26, '#41eaff33');
+      ctx.strokeStyle = '#8affff'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    head(colour, look, local);
+    if (local) {
+      const tip = p.boosting ? 47 : 33;
+      const beam = ctx.createLinearGradient(14, 0, tip, 0);
+      beam.addColorStop(0, '#67fbff'); beam.addColorStop(1, '#00baff00');
+      ctx.fillStyle = beam;
+      ctx.beginPath(); ctx.moveTo(15, -3); ctx.lineTo(tip, 0); ctx.lineTo(15, 3); ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -180,6 +281,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     fog.addColorStop(1, '#010414ba');
     ctx.fillStyle = fog;
     ctx.fillRect(-halfW, -halfH, halfW * 2, halfH * 2);
+    background(now, cx, cy, halfW, halfH);
     for (const [a, b] of state.food) {
       const x = delta(a - cx), y = delta(b - cy);
       if (Math.abs(x) > halfW + 20 || Math.abs(y) > halfH + 20) continue;
@@ -225,62 +327,26 @@ export function createRenderer(canvas: HTMLCanvasElement) {
         dot(x + side * Math.cos(angle) * 15, y + side * Math.sin(angle) * 15, 1.9, '#fff');
       }
     }
-    for (const p of players) {
-      if (!p.alive) continue;
-      const { colour, body } = p;
-      const trail = new Path2D();
-      let lastX = Infinity, lastY = Infinity;
-      for (const [a, b] of body) {
-        const x = delta(a - cx), y = delta(b - cy);
-        // Never join the two distant sides of the camera across a seam.
-        if (Math.abs(x - lastX) > SIZE / 2 || Math.abs(y - lastY) > SIZE / 2) trail.moveTo(x, y);
-        else trail.lineTo(x, y);
-        lastX = x; lastY = y;
-      }
-      ctx.lineCap = ctx.lineJoin = 'round';
-      const stroke = (width: number, ink: string) => {
-        ctx.lineWidth = width; ctx.strokeStyle = ink; ctx.stroke(trail);
-      };
-      const size = radius(p.powers);
-      const phase = now / (p.boosting ? 68 : 230);
-      const pulse = .5 + .5 * Math.sin(phase);
-      stroke(size * (p.boosting ? 4 : 3.1) + pulse * 6, colour + '14');
-      stroke(size * 2.5 + pulse * 5, colour + (p.boosting ? '66' : '30'));
-      if (p.powers?.shield) stroke(size * 2 + 6, '#60eaffaa');
-      stroke(size * 2, colour);
-      stroke(size * 2 - 4, '#080821');
-      for (let i = body.length - 1; i >= 2; i--) {
-        const x = delta(body[i][0] - cx), y = delta(body[i][1] - cy);
-        if (Math.abs(x) > halfW + 24 || Math.abs(y) > halfH + 24) continue;
-        const wave = .5 + .5 * Math.sin(phase - i * .55);
-        const r = size * (.33 + .14 * wave);
-        dot(x, y, size * .72, colour + '30');
-        dot(x, y, r, colour);
-        dot(x - 1, y - 1, r * (p.boosting ? .76 : .44), '#ffffffcc');
-      }
+    for (const p of players) if (p.alive) creature(p, p === me, cx, cy, halfW, halfH, now);
+    for (let i = flashes.length - 1; i >= 0; i--) {
+      const { id, kind, start } = flashes[i];
+      const age = Math.max(0, now - start) / 800;
+      const player = players.find(p => p.id === id);
+      if (age >= 1 || !player?.alive) { flashes.splice(i, 1); continue; }
+      const [x,y] = player.body[0];
       ctx.save();
-      ctx.translate(delta(body[0][0] - cx), delta(body[0][1] - cy));
-      ctx.rotate(p.angle);
-      if (p.powers?.magnet) {
-        ctx.strokeStyle = '#ff59a780'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(0, 0, 42 + (now % 900) / 14, 0, tau); ctx.stroke();
+      ctx.translate(delta(x - cx), delta(y - cy));
+      ctx.globalAlpha = 1 - age;
+      const { colour, icon } = effects[kind];
+      ctx.strokeStyle = colour; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, 25 + 95 * Math.sqrt(age), 0, tau); ctx.stroke();
+      for (let j = 0; j < 16; j++) {
+        const a = j * tau / 16 + age * 2;
+        const r = 85 * (1 - age) + 10;
+        dot(Math.cos(a) * r, Math.sin(a) * r, 3, colour);
       }
-      ctx.scale(size / RADIUS, size / RADIUS);
-      if (p.powers?.shield) {
-        dot(0, 0, 26, '#41eaff33');
-        ctx.strokeStyle = '#8affff'; ctx.lineWidth = 2; ctx.stroke();
-      }
-      dot(0, 0, RADIUS, colour);
-      dot(0, 0, RADIUS - 2, '#030516');
-      for (const side of [-1, 1]) dot(4, side * 4, 2.45, colour);
-      if (p === me) {
-        helmet(colour, p.boosting);
-        const tip = p.boosting ? 47 : 33;
-        const beam = ctx.createLinearGradient(14, 0, tip, 0);
-        beam.addColorStop(0, '#67fbff'); beam.addColorStop(1, '#00baff00');
-        ctx.fillStyle = beam;
-        ctx.beginPath(); ctx.moveTo(15, -3); ctx.lineTo(tip, 0); ctx.lineTo(15, 3); ctx.fill();
-      }
+      ctx.translate(0, -50 - age * 55);
+      ctx.stroke(new Path2D(icon));
       ctx.restore();
     }
     for (let i = bursts.length - 1; i >= 0; i--) {
@@ -314,6 +380,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   }
 
   return {
+    preview(look: Look) {
+      ctx.setTransform(2, 0, 0, 2, 160, 62);
+      ctx.fillStyle = mesh; ctx.fillRect(-80, -31, 160, 62);
+      const body: Position[] = Array.from({ length: 15 }, (_, i) => [51 - i * 8, 10 * Math.sin(i / 2.4)]);
+      creature({ look, body, angle: -.45, colour: '#fff35b', length: 18, boosting: false }, true, 0, 0, 80, 31, 0);
+    },
     update(next: GameState, id: string) {
       playerId = id;
       previous = state;
@@ -321,6 +393,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       received = performance.now();
       for (const p of next.players) {
         const before = previous?.players.find(old => old.id === p.id);
+        if (before?.alive && p.alive) {
+          for (const kind of POWERS) {
+            if ((p.powers?.[kind] ?? 0) > (before.powers?.[kind] ?? 0)) flashes.push({ id: p.id, kind, start: received });
+          }
+        }
         if (!before?.alive || (p.alive && (p.id !== id || p.score <= before.score))) continue;
         if (p.alive) {
           bursts.push({ point: p.body[0], colour: p.colour, start: received, death: false });
@@ -336,6 +413,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     stop() {
       cancelAnimationFrame(frame);
       zoom = 1; lastPaint = 0;
+      flashes.length = 0;
       bursts.length = 0;
       frame = 0;
       previous = state = undefined;

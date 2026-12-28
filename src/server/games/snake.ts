@@ -1,15 +1,14 @@
-import { POWERS, radius, orbColour, type Pickup, type Timers, DROP_VALUE, TICK_MS, SIZE, RADIUS, START_LENGTH, MIN_LENGTH, delta, wrap, type GameState, type Point, type Position } from '../../shared/snake.ts';
+import { parseLook, type Look, POWERS, radius, orbColour, type Pickup, type Timers, DROP_VALUE, TICK_MS, SIZE, RADIUS, START_LENGTH, MIN_LENGTH, delta, wrap, type GameState, type Point, type Position } from '../../shared/snake.ts';
 
 const STEP = 8;
 const FOOD_COUNT = 460;
-const MAX_LENGTH = 160;
 const MAGNET_RADIUS = 88;
 const MAX_DROPS = 460;
 const DROP_TICKS = 30_000 / TICK_MS;
 type Drop = Point & { id: number; colour: string; remaining: number };
 const COLOURS = ['#fff35b', '#00ffff', '#ff4fa3', '#a78bfa', '#4ade80', '#fb923c', '#60a5fa', '#f472b6', '#c084fc', '#f87171', '#2dd4bf', '#fb7185', '#a3e635'];
 type Player = {
-  powers: Timers; stretch: number; bot: boolean; cooldown: number; id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
+  powers: Timers; look: Look; steps: number; bot: boolean; cooldown: number; id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
   angle: number; target: number; boosting: boolean; boostTicks: number; length: number;
 };
 const near = (a: Point, b: Point, radius: number) =>
@@ -57,17 +56,23 @@ export class SnakeGame {
       if (live.some(p => p.body.some(inLane))) continue;
       const body = Array.from({ length: START_LENGTH }, (_, j) => ({ x: wrap(x - STEP * j), y }));
       this.food = this.food.filter(f => !body.some(part => near(part, f, RADIUS + 5)));
-      return { body, stretch: 0, powers: { vision: 0, shield: 0, giant: 0, magnet: 0 }, angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boosting: false, boostTicks: 0 };
+      return { body, steps: 0, powers: { vision: 0, shield: 0, giant: 0, magnet: 0 }, angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boosting: false, boostTicks: 0 };
     }
   }
 
-  join(id: string, name: string, bot = false): boolean {
+  join(id: string, name: string, bot = false, appearance?: unknown): boolean {
     if (this.players.has(id)) return false;
     const spawn = this.spawn();
     if (!spawn) return false;
     const used = new Set([...this.players.values()].map(player => player.colour));
     const colour = COLOURS.find(candidate => !used.has(candidate)) ?? COLOURS[this.players.size % COLOURS.length];
-    this.players.set(id, { id, name, colour, bot, cooldown: 0, ...spawn });
+    const index = this.players.size;
+    const look = parseLook(bot ? {
+      shape: index % 2 ? 'worm' : 'snake',
+      build: ['regular', 'slim', 'fat'][index % 3],
+      gear: index % 3 ? 'none' : 'hat',
+    } : appearance);
+    this.players.set(id, { look, id, name, colour, bot, cooldown: 0, ...spawn });
     return true;
   }
 
@@ -132,7 +137,7 @@ export class SnakeGame {
 
   private feed(player: Player, points: number) {
     player.score += points;
-    player.length = Math.min(MAX_LENGTH, player.length + 2 * points);
+    player.length += 2 * points;
   }
 
   private nearest(point: Point, players: Player[], range: number) {
@@ -153,7 +158,7 @@ export class SnakeGame {
     const head = target.body[0];
     const x = delta(head.x - orb.x), y = delta(head.y - orb.y);
     const distance = Math.hypot(x, y);
-    if (distance <= radius(target.powers) + 8) {
+    if (distance <= radius(target) + 8) {
       this.feed(target, points);
       return false;
     }
@@ -165,7 +170,7 @@ export class SnakeGame {
 
   private collect(survivors: Player[]) {
     this.pickups = this.pickups.filter(item => {
-      const player = survivors.find(p => near(item, p.body[0], radius(p.powers) + 22));
+      const player = survivors.find(p => near(item, p.body[0], radius(p) + 22));
       if (!player) return true;
       player.powers[item.kind] = (item.kind === 'shield' ? 6000 : 10000) / TICK_MS;
       return false;
@@ -202,31 +207,34 @@ export class SnakeGame {
       for (const kind of POWERS) if (p.powers[kind]) p.powers[kind]--;
       const diff = p.target - p.angle;
       p.angle += Math.max(-0.3, Math.min(0.3, Math.atan2(Math.sin(diff), Math.cos(diff))));
-      for (let i = 0; i < (p.boosting ? 2 : 1); i++) {
+      const visibleLength = p.body.length;
+      p.steps = p.boosting ? 2 : 1;
+      for (let i = 0; i < p.steps; i++) {
         const head = p.body[0];
         p.body.unshift({ x: wrap(head.x + STEP * Math.cos(p.angle)), y: wrap(head.y + STEP * Math.sin(p.angle)) });
       }
-      if (p.boosting && ++p.boostTicks >= 5) {
+      if (p.boosting && ++p.boostTicks >= 3) {
         p.boostTicks = 0;
-        p.length--;
-        if (p.length <= MIN_LENGTH) p.boosting = false;
+        const cost = Math.ceil(p.length / 120);
+        p.length = Math.max(MIN_LENGTH, p.length - cost);
+        // Spend visible segments even when a large pickup has queued more growth.
+        p.body.length = Math.min(p.body.length, Math.max(MIN_LENGTH, visibleLength - cost));
+        if (p.length === MIN_LENGTH) p.boosting = false;
       }
-      const extra = p.boosting ? Math.ceil(p.length * .14) : 0;
-      p.stretch += Math.sign(extra - p.stretch);
-      p.body.length = Math.min(p.body.length, p.length + p.stretch);
+      p.body.length = Math.min(p.body.length, p.length, p.boosting ? visibleLength : Infinity);
     }
     // Resolve every impact against the same frame before scattering food.
     for (const p of live) {
       const head = p.body[0];
       p.alive = p.powers.shield > 0 || !live.some(other =>
-        other !== p && other.body.some(part => near(head, part, radius(p.powers) + radius(other.powers))));
+        other !== p && other.body.some(part => near(head, part, radius(p) + radius(other))));
     }
     this.collect(live.filter(p => p.alive));
     for (const p of live) {
       if (p.alive) continue;
       if (p.bot) p.cooldown = 50;
       // Spread rewards from head to tail, including both ends on long trails.
-      const count = Math.ceil(p.body.length / 4);
+      const count = Math.min(MAX_DROPS, Math.ceil(p.body.length / 4));
       for (let i = 0; i < count; i++) {
         const part = p.body[Math.round(i * (p.body.length - 1) / Math.max(1, count - 1))];
         this.drops.push({ ...part, id: ++this.nextDrop, colour: p.colour, remaining: DROP_TICKS });
@@ -242,7 +250,7 @@ export class SnakeGame {
   // New sockets receive a full snapshot on join. Periodic full frames also
   // resynchronise clients after a dropped broadcast under backpressure.
   broadcastFrame() {
-    const { food, ...moving } = this.snapshot();
+    const { food, ...moving } = this.snapshot(this.frames < 39);
     const packed = JSON.stringify(food);
     if (++this.frames < 40 && packed === this.lastFood) return moving;
     this.lastFood = packed;
@@ -250,13 +258,17 @@ export class SnakeGame {
     return { ...moving, food };
   }
 
-  snapshot(): GameState {
+  snapshot(incremental = false): GameState {
     // Older open tabs iterate this field until they refresh.
     return { type: 'state', obstacles: [], food: this.food.map(pack),
       pickups: this.pickups,
       movingFood: this.movingFood.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour, ...d.from]),
       drops: this.drops.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour]),
-      players: [...this.players.values()].map(({ id, bot, name, colour, powers, alive, score, angle, boosting, body }) =>
-        ({ id, bot, name, colour, powers, alive, score, angle, boosting, body: alive ? body.map(pack) : [pack(body[0])] })) };
+      players: [...this.players.values()].map(({ id, bot, name, colour, powers, alive, score, angle, boosting, body, steps, look, length }) => {
+        const partial = incremental && alive && steps > 0 && body.length > 64;
+        return { id, bot, name, colour, powers, alive, score, angle, boosting, look, length,
+          trailLength: partial ? body.length : undefined,
+          body: (alive ? partial ? body.slice(0, steps) : body : [body[0]]).map(pack) };
+      }) };
   }
 }

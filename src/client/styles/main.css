@@ -499,3 +499,18 @@ body:has(#snake-game[open]) { overflow: hidden; }
   .snake-ranking li:nth-child(n+3) { display: none; }
   #snake-boost { bottom: 14px; width: 64px; height: 64px; }
 }
+
+#snake-stats { white-space: pre-line; }
+.snake-look {
+  display: grid; grid-template-columns: 160px repeat(3, minmax(0, 1fr)); gap: 12px;
+  align-items: end; padding: 14px; background: #080a16; border: 1px solid #00ffff33; border-radius: 12px;
+}
+.snake-look canvas { width: 160px; border-radius: 8px; }
+.snake-look label { font: bold 11px monospace; color: #a4bbcb; text-transform: uppercase; letter-spacing: 1px; min-width: 0; }
+.snake-look select { margin-top: 6px; width: 100%; font-size: 14px; }
+@media (max-width: 800px) {
+  .snake-look { grid-template-columns: 1fr; }
+  .snake-look canvas { justify-self: center; }
+  .snake-look label { display: grid; grid-template-columns: 36% 64%; align-items: center; }
+  .snake-look select { margin: 0; font-size: 16px; }
+}

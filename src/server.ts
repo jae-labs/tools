@@ -92,12 +92,12 @@ const server = serve<SnakeSocket>({
       const now = Date.now();
       if (now - socket.data.lastMessage < 40) return;
       socket.data.lastMessage = now;
-      let input: { type?: string; name?: unknown; angle?: unknown; boost?: unknown };
+      let input: { type?: string; name?: unknown; look?: unknown; angle?: unknown; boost?: unknown };
       try { input = JSON.parse(message); } catch { return; }
       if (!input || typeof input !== 'object') return;
       if (input.type === 'join' && !socket.data.joined && typeof input.name === 'string') {
         const name = input.name.trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20);
-        if (!name || !snake.join(socket.data.id, name)) { socket.send(JSON.stringify({ type: 'error', message: 'Choose a name or try again when space is available.' })); return; }
+        if (!name || !snake.join(socket.data.id, name, false, input.look)) { socket.send(JSON.stringify({ type: 'error', message: 'Choose a name or try again when space is available.' })); return; }
         if (!snakeTimer) snake.addBots();
         socket.data.joined = true;
         socket.subscribe('snake');
