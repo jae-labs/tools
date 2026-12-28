@@ -93,10 +93,7 @@ let snakeTimer: ReturnType<typeof setInterval> | null = null;
 let tickCount = 0;
 const app = createApp({
   serveStatic,
-  getSnakeStatus: () => ({
-    ...snake.status(MAX_SNAKE_CONNECTIONS),
-    health: { ...snakeMetrics.snapshot() },
-  }),
+  getSnakeStatus: () => snake.status(MAX_SNAKE_CONNECTIONS),
   getSnakeLeaderboard: async (limit) => {
     try {
       return await scoreStore.getTopScores(limit);
