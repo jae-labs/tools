@@ -472,7 +472,9 @@ body:has(#snake-game[open]) { overflow: hidden; }
 #snake-connection { color: #a4bbcb; font-size: 10px; }
 .snake-ranking {
   right: max(14px, env(safe-area-inset-right)); width: min(41%, 200px); padding: 7px 9px; font-size: 11px;
-  background: #03051266; border: 1px solid #8ccaff38; border-radius: 8px;
+  background: linear-gradient(125deg, #090621e0, #190930ba);
+  border-left: 2px solid #00f6ff; border-top: 1px solid #00f6ff66;
+  box-shadow: inset 0 -2px #ff249c99; clip-path: polygon(0 0, 92% 0, 100% 12px, 100% 100%, 0 100%);
 }
 .snake-ranking li { display: flex; justify-content: space-between; gap: 6px; }
 #snake-boost, #snake-stick {
@@ -481,6 +483,8 @@ body:has(#snake-game[open]) { overflow: hidden; }
 }
 #snake-boost {
   right: max(24px, env(safe-area-inset-right)); bottom: max(32px, env(safe-area-inset-bottom));
+  background: radial-gradient(circle, #100929cc 48%, #00ffff36 65%, #070719 66%);
+  box-shadow: 0 0 18px #00f6ff40, inset 0 0 12px #00ffff80;
   width: 80px; height: 80px; letter-spacing: 2px; cursor: pointer;
 }
 #snake-boost.active { background: cyan; color: black; box-shadow: 0 0 32px #00ffff66; }

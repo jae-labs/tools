@@ -1,8 +1,12 @@
-import { SIZE, RADIUS, START_LENGTH, MIN_LENGTH, delta, wrap, type GameState, type Point, type Position } from '../../shared/snake.ts';
+import { DROP_VALUE, TICK_MS, SIZE, RADIUS, START_LENGTH, MIN_LENGTH, delta, wrap, type GameState, type Point, type Position } from '../../shared/snake.ts';
 
 const STEP = 8;
 const FOOD_COUNT = 460;
 const MAX_LENGTH = 160;
+const MAGNET_RADIUS = 88;
+const MAX_DROPS = 460;
+const DROP_TICKS = 30_000 / TICK_MS;
+type Drop = Point & { id: number; colour: string; remaining: number };
 const COLOURS = ['#fff35b', '#00ffff', '#ff4fa3', '#a78bfa', '#4ade80', '#fb923c', '#60a5fa', '#f472b6', '#c084fc', '#f87171', '#2dd4bf', '#fb7185', '#a3e635'];
 type Player = {
   bot: boolean; cooldown: number; id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
@@ -15,6 +19,8 @@ const pack = ({ x, y }: Point): Position => [Math.round(x), Math.round(y)];
 export class SnakeGame {
   players = new Map<string, Player>();
   food: Point[] = [];
+  private drops: Drop[] = [];
+  private nextDrop = 0;
   constructor(private random: () => number = Math.random) { this.refill(); }
 
   private refill() {
@@ -59,7 +65,10 @@ export class SnakeGame {
   leave(id: string) {
     this.players.delete(id);
     // Let the socket host stop its timer when the last human leaves.
-    if (![...this.players.values()].some(p => !p.bot)) this.players.clear();
+    if (![...this.players.values()].some(p => !p.bot)) {
+      this.players.clear();
+      this.drops = [];
+    }
   }
 
   private steerBot(p: Player, live: Player[]) {
@@ -105,6 +114,39 @@ export class SnakeGame {
     if (p && !p.alive) Object.assign(p, this.spawn(), { cooldown: 0 });
   }
 
+  private feed(player: Player, points: number) {
+    player.score += points;
+    player.length = Math.min(MAX_LENGTH, player.length + 2 * points);
+  }
+
+  private attractDrops(players: Player[]) {
+    this.drops = this.drops.filter(drop => {
+      if (--drop.remaining <= 0) return false;
+      let target: Player | undefined;
+      let closest = MAGNET_RADIUS ** 2;
+      for (const p of players) {
+        if (!p.alive) continue;
+        const head = p.body[0];
+        const distance = delta(head.x - drop.x) ** 2 + delta(head.y - drop.y) ** 2;
+        if (distance < closest) {
+          target = p;
+          closest = distance;
+        }
+      }
+      if (!target) return true;
+      if (closest <= (RADIUS + 8) ** 2) {
+        this.feed(target, DROP_VALUE);
+        return false;
+      }
+      // Pull faster than a boosted head, taking the short path across seams.
+      const fraction = 20 / Math.sqrt(closest);
+      const head = target.body[0];
+      drop.x = wrap(drop.x + delta(head.x - drop.x) * fraction);
+      drop.y = wrap(drop.y + delta(head.y - drop.y) * fraction);
+      return true;
+    });
+  }
+
   tick() {
     for (const p of this.players.values()) {
       if (p.bot && !p.alive && --p.cooldown <= 0) this.respawn(p.id);
@@ -135,20 +177,22 @@ export class SnakeGame {
       if (!p.alive) continue;
       this.food = this.food.filter(f => {
         if (!near(f, p.body[0], RADIUS + 6)) return true;
-        p.score++;
-        p.length = Math.min(MAX_LENGTH, p.length + 2);
+        this.feed(p, 1);
         return false;
       });
     }
+    this.attractDrops(live);
     for (const p of live) {
       if (p.alive) continue;
       if (p.bot) p.cooldown = 50;
-      for (let i = 0; i < p.body.length && this.food.length < FOOD_COUNT * 2; i += 2) {
-        const part = p.body[i];
-        const drop = { x: wrap(part.x + this.random() * 44 - 22), y: wrap(part.y + this.random() * 44 - 22) };
-        this.food.push(drop);
+      // Spread rewards from head to tail, including both ends on long trails.
+      const count = Math.ceil(p.body.length / 4);
+      for (let i = 0; i < count; i++) {
+        const part = p.body[Math.round(i * (p.body.length - 1) / Math.max(1, count - 1))];
+        this.drops.push({ ...part, id: ++this.nextDrop, colour: p.colour, remaining: DROP_TICKS });
       }
     }
+    if (this.drops.length > MAX_DROPS) this.drops.splice(0, this.drops.length - MAX_DROPS);
     this.refill();
   }
 
@@ -169,6 +213,7 @@ export class SnakeGame {
   snapshot(): GameState {
     // Older open tabs iterate this field until they refresh.
     return { type: 'state', obstacles: [], food: this.food.map(pack),
+      drops: this.drops.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour]),
       players: [...this.players.values()].map(({ id, bot, name, colour, alive, score, angle, boosting, body }) =>
         ({ id, bot, name, colour, alive, score, angle, boosting, body: alive ? body.map(pack) : [pack(body[0])] })) };
   }

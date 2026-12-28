@@ -26,6 +26,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       <strong class="font-fira text-cyan-300">HOW TO PLAY</strong>
       <p class="mt-2">Point, drag or use WASD / arrows to steer. Hold Boost, Space or the mouse button to trade length for speed.</p>
       <p>Eat glowing orbs. Dodge other players and computer-controlled snakes. Edges wrap around.</p>
+      <p class="mt-2 text-cyan-200">Look for your neon helmet. Steer near a fallen snake’s glowing trail to pull in orbs worth 5× the points and growth.</p>
       <p class="mt-3 text-xs text-gray-400">Choose the same region as friends. Each server instance hosts its own arena.</p>
       <p id="snake-status" role="status" class="mt-2 text-yellow-300"></p>
     </div>
