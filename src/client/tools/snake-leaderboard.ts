@@ -26,6 +26,7 @@ export interface LeaderboardController {
   refresh(): Promise<void>;
   render(): void;
   schedulePostDeathRefresh(score: number): void;
+  schedulePostLeaveRefresh(score: number, wasOnline: boolean): void;
   clearPendingRefresh(): void;
   destroy(): void;
 }
@@ -57,7 +58,7 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
   let entries: LeaderboardEntry[] = [];
   let unavailable = false;
   let controller: AbortController | null = null;
-  let retryTimer = 0;
+  const retryTimers: number[] = [];
 
   const render = () => {
     const server = opts.getServer();
@@ -124,8 +125,9 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
   };
 
   const clearPendingRefresh = () => {
-    clearTimeout(retryTimer);
-    retryTimer = 0;
+    while (retryTimers.length > 0) {
+      clearTimeout(retryTimers.pop());
+    }
   };
 
   return {
@@ -138,10 +140,20 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
       if (opts.getPlayMode() === 'online') {
         void refresh();
         if (score > 0) {
-          retryTimer = window.setTimeout(() => {
+          retryTimers.push(window.setTimeout(() => {
             void refresh();
-          }, 350);
+          }, 350));
         }
+      }
+    },
+    schedulePostLeaveRefresh(score: number, wasOnline: boolean) {
+      clearPendingRefresh();
+      void refresh();
+      if (wasOnline && score > 0) {
+        retryTimers.push(
+          window.setTimeout(() => { void refresh(); }, 350),
+          window.setTimeout(() => { void refresh(); }, 1100),
+        );
       }
     },
     destroy() {

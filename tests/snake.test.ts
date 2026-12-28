@@ -714,14 +714,14 @@ describe('snake score persistence & leaderboard API', () => {
 
   it('enforces MIN_PERSIST_SCORE, prunes to maxRows, and deduplicates concurrent leaderboard reads', async () => {
     const { MemorySnakeScoreStore, createPgSnakeScoreStore, MIN_PERSIST_SCORE } = await import('../src/server/games/snake-scores.ts');
-    expect(MIN_PERSIST_SCORE).toBe(5);
+    expect(MIN_PERSIST_SCORE).toBe(1);
 
     let clock = 1_000;
     const mem = new MemorySnakeScoreStore(() => clock, 2);
-    await mem.recordRun({ name: 'Tiny', score: 4, length: 26 });
+    await mem.recordRun({ name: 'Zero', score: 0, length: 18 });
     expect(await mem.getTopScores(10)).toEqual([]);
 
-    await mem.recordRun({ name: 'Five', score: 5, length: 28 });
+    await mem.recordRun({ name: 'One', score: 1, length: 20 });
     clock += 100;
     await mem.recordRun({ name: 'Ten', score: 10, length: 38 });
     clock += 100;
@@ -749,10 +749,10 @@ describe('snake score persistence & leaderboard API', () => {
       pruneEveryWrites: 1,
     });
 
-    await pg.recordRun({ name: 'TooLow', score: 4, length: 26 });
+    await pg.recordRun({ name: 'Zero', score: 0, length: 18 });
     expect(calls.filter(c => c.startsWith('insert into snake_scores'))).toHaveLength(0);
 
-    await pg.recordRun({ name: 'Valid', score: 5, length: 28 });
+    await pg.recordRun({ name: 'Valid', score: 1, length: 20 });
     expect(calls.filter(c => c.startsWith('insert into snake_scores'))).toHaveLength(1);
     expect(calls.some(c => c.startsWith('delete from snake_scores'))).toBe(true);
 
@@ -762,12 +762,12 @@ describe('snake score persistence & leaderboard API', () => {
     await Promise.resolve();
     expect(calls.filter(c => c.startsWith('select name'))).toHaveLength(1);
     resolveSelect?.([
-      { name: 'Valid', best_score: 5, best_length: 28, games_played: 1, updated_at: new Date(clock).toISOString() },
+      { name: 'Valid', best_score: 1, best_length: 20, games_played: 1, updated_at: new Date(clock).toISOString() },
     ]);
     const [r1, r2] = await Promise.all([p1, p2]);
     expect(r1).toHaveLength(1);
     expect(r2).toHaveLength(1);
-    expect(r1[0]).toMatchObject({ name: 'Valid', score: 5 });
+    expect(r1[0]).toMatchObject({ name: 'Valid', score: 1 });
   });
 });
 
