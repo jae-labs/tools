@@ -76,6 +76,7 @@ export interface AppOptions {
   fetchImpl?: typeof fetch;
   webhookStore?: WebhookStore;
   getSnakeStatus?: () => { players: number; bots: number; capacity: number };
+  now?: () => number;
 }
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -189,10 +190,14 @@ const HOOK_CORS_HEADERS = {
   'Access-Control-Max-Age': '86400',
 };
 
+const SNAKE_STATUS_CACHE_TTL_MS = 1000;
+
 export function createApp(options: AppOptions = {}) {
   const fetchFn = options.fetchImpl ?? fetch;
   const lookupGeo = options.lookupGeo ?? createGeoLookup({ fetchImpl: fetchFn });
   const webhookStore = options.webhookStore ?? new WebhookStore();
+  const nowFn = options.now ?? Date.now;
+  const snakeStatusCache = new Map<string, { body: string; expiresAt: number }>();
 
   return {
     async fetch(
@@ -453,11 +458,24 @@ export function createApp(options: AppOptions = {}) {
               headers: { Allow: 'GET, OPTIONS', ...regionCorsHeaders, ...SECURITY_HEADERS },
             });
           }
-          const stats = options.getSnakeStatus?.() ?? { players: 0, bots: 0, capacity: 128 };
-          return Response.json(
-            { region: currentRegion, ...stats, ts: Date.now() },
-            { headers: { ...JSON_HEADERS, ...regionCorsHeaders } },
-          );
+          const now = nowFn();
+          const cached = snakeStatusCache.get(currentRegion);
+          const body = cached && now < cached.expiresAt
+            ? cached.body
+            : (() => {
+              const stats = options.getSnakeStatus?.() ?? { players: 0, bots: 0, capacity: 128 };
+              const nextBody = JSON.stringify({ region: currentRegion, ...stats, ts: now });
+              snakeStatusCache.set(currentRegion, { body: nextBody, expiresAt: now + SNAKE_STATUS_CACHE_TTL_MS });
+              return nextBody;
+            })();
+          return new Response(body, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              ...JSON_HEADERS,
+              ...regionCorsHeaders,
+            },
+          });
         }
 
         if (pathname === '/api/node') {

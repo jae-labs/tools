@@ -101,7 +101,7 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
 
   expect(await page.evaluate(() => window.joinLook)).toBe(1);
   await expect(page.locator('#snake-boost')).toHaveCount(0);
-  await expect(page.locator('#snake-connection')).toContainText('Connected');
+  await expect(page.locator('#snake-connection')).toContainText('Playing online');
   await expect(page.locator('#snake-leaderboard')).toContainText('Alice (you)');
   await expect(page.locator('#snake-leaderboard')).toContainText('Bob');
   await expect(page.locator('#snake-end')).toBeHidden();
@@ -118,7 +118,7 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
     return [pixel(-16, 0)[0] > 100, pixel(57, 0)[0] > 100, pixel(24, 68)[0] > 120 && pixel(24, 68)[2] < 120, pixel(34, 34)[2] > 100,
       pixel(0, 68).slice(0, 3).every(channel => channel > 235),
       pixel(11, 68)[0] > pixel(11, 68)[1] + 45,
-      pixel(12, 0)[2] > 150 && pixel(80, 0)[2] < 100];
+      pixel(22, 0)[2] < 140 && pixel(80, 0)[2] < 100];
   })).toEqual([true, true, true, true, true, true, true]);
 
   // Verify the bottom-left circular radar draws nearby opponent marker (Flux at +100, 0 in red).
@@ -207,7 +207,7 @@ test('renders Sweet Hearts arena background distinctly when selected', async ({ 
 
   await page.getByRole('button', { name: 'Cyber Hex' }).click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
-  await expect(page.locator('#snake-connection')).toContainText('Connected');
+  await expect(page.locator('#snake-connection')).toContainText('Playing online');
   const canvas = page.locator('#snake-canvas');
   const cyberPixel = await canvas.evaluate(el => {
     const ctx = el.getContext('2d');
@@ -217,12 +217,56 @@ test('renders Sweet Hearts arena background distinctly when selected', async ({ 
 
   await page.getByRole('button', { name: 'Sweet Hearts' }).click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
-  await expect(page.locator('#snake-connection')).toContainText('Connected');
+  await expect(page.locator('#snake-connection')).toContainText('Playing online');
   await expect.poll(() => canvas.evaluate((el, cyber) => {
     const ctx = el.getContext('2d');
     const p = [...ctx.getImageData(20, 200, 1, 1).data];
     return p[0] > cyber[0] + 15 || p[0] > p[2] + 5;
   }, cyberPixel)).toBe(true);
+});
+
+test('shows disconnect dialog with retry failure feedback and switches to offline play', async ({ context, page, baseURL }) => {
+  await installRoutes(context, baseURL);
+  await installMockSnakeSocket(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#snake');
+  await page.getByLabel('Player name').fill('Alice');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('#snake-connection')).toContainText('Playing online');
+
+  // Drop active online connection.
+  await page.evaluate(() => window.snakeSocket.onclose?.());
+  const dialog = page.locator('#snake-disconnect');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Disconnected');
+  await expect(dialog).toContainText('Check your signal');
+  await expect(page.getByRole('button', { name: 'RETRY' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'CONTINUE OFFLINE' })).toBeVisible();
+  await expect(page.locator('#snake-connection')).toContainText('Disconnected');
+
+  // Make retry fail immediately so user sees still-down message.
+  await page.evaluate(() => {
+    class FailingSocket {
+      readyState = 3;
+      constructor() { queueMicrotask(() => this.onclose?.()); }
+      send() {}
+      close() {}
+    }
+    window.WebSocket = FailingSocket;
+  });
+  await page.getByRole('button', { name: 'RETRY' }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Still disconnected');
+  await expect(dialog).toContainText('Server is still down');
+  await expect(page.getByRole('button', { name: 'PLAY OFFLINE' })).toBeVisible();
+
+  // Switch to offline mode and verify game continues locally with bots.
+  await page.getByRole('button', { name: 'PLAY OFFLINE' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#snake-connection')).toContainText('Playing offline');
+  await expect(page.locator('#snake-leaderboard')).toContainText('Alice (you)');
+  await expect(page.locator('#snake-leaderboard')).toContainText('[BOT]');
+  await expect(page.locator('#snake-stats')).toContainText('Score 2');
 });
 
 test('lists Snakey in the Games category', async ({ context, page, baseURL }) => {

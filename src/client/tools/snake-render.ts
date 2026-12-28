@@ -73,7 +73,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   }
 
   function creature(p: Pick<Snake, 'body' | 'colour' | 'look' | 'length' | 'angle' | 'boosting'> & Partial<Snake>,
-    local: boolean, cx: number, cy: number, halfW: number, halfH: number, now: number) {
+    cx: number, cy: number, halfW: number, halfH: number, now: number) {
     const { colour, body } = p;
     const trail = new Path2D();
     let lastX = Infinity, lastY = Infinity;
@@ -159,13 +159,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     ctx.rotate(-Math.PI / 2);
     face(ctx, suit, now, shield);
     ctx.restore();
-    if (local) {
-      const tip = p.boosting ? 47 : 33;
-      const beam = ctx.createLinearGradient(14, 0, tip, 0);
-      beam.addColorStop(0, '#67fbff'); beam.addColorStop(1, '#00baff00');
-      ctx.fillStyle = beam;
-      ctx.beginPath(); ctx.moveTo(15, -3); ctx.lineTo(tip, 0); ctx.lineTo(15, 3); ctx.fill();
-    }
     ctx.restore();
   }
 
@@ -260,7 +253,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
         dot(x + side * Math.cos(angle) * 15, y + side * Math.sin(angle) * 15, 1.9, '#fff');
       }
     }
-    for (const p of players) if (p.alive) creature(p, p === me, cx, cy, halfW, halfH, now);
+    for (const p of players) if (p.alive) creature(p, cx, cy, halfW, halfH, now);
     for (let i = flashes.length - 1; i >= 0; i--) {
       const { id, kind, start } = flashes[i];
       const age = Math.max(0, now - start) / 800;
@@ -455,7 +448,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
         const t = (now / 1700 + i / 3) % 1;
         orb(119 - t * 31, body[0][1] + Math.sin(t * Math.PI) * 5, 4 - t * 2, '#ffec56');
       }
-      creature({ look, body, angle, colour: suits[look].colour, length: 20, boosting: false }, false, 0, 0, 120, 40, now);
+      creature({ look, body, angle, colour: suits[look].colour, length: 20, boosting: false }, 0, 0, 120, 40, now);
       ctx.restore();
     },
     update(next: GameState, id: string) {

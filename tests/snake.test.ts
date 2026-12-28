@@ -355,3 +355,122 @@ describe('snakey arena backgrounds', () => {
   });
 });
 
+describe('snake offline continuation', () => {
+  it('preserves score, length, style, and powers when continuing offline with bots', () => {
+    const game = new SnakeGame(() => 0.25);
+    const ok = game.continueOffline('local-player', {
+      name: 'Alice',
+      look: 4,
+      colour: suits[4].colour,
+      score: 42,
+      length: 55,
+      angle: 0.7,
+      powers: { vision: 50, shield: 0, giant: 20, magnet: 0 },
+      body: [[120, 120], [112, 120], [104, 120]],
+    });
+    expect(ok).toBe(true);
+    game.addBots();
+    const p = game.players.get('local-player')!;
+    expect(p.alive).toBe(true);
+    expect(p.score).toBe(42);
+    expect(p.length).toBe(55);
+    expect(p.look).toBe(4);
+    expect(p.powers).toEqual({ vision: 50, shield: 0, giant: 20, magnet: 0 });
+    expect(game.status(128)).toEqual({ players: 1, bots: 7, capacity: 128 });
+  });
+});
+
+describe('snake protections', () => {
+  it('enforces per-IP concurrent caps, upgrade rate limits, global caps, and cooldowns', async () => {
+    const {
+      SnakeGuard,
+      MAX_CONNECTIONS_PER_IP,
+      MAX_UPGRADES_PER_IP_WINDOW,
+      MAX_SNAKE_CONNECTIONS,
+      UPGRADE_WINDOW_MS,
+      RESPAWN_COOLDOWN_MS,
+      MIN_MESSAGE_INTERVAL_MS,
+    } = await import('../src/server/games/snake-guard.ts');
+
+    let clock = 1_000_000;
+    const guard = new SnakeGuard(() => clock);
+
+    // Concurrent per-IP cap.
+    for (let i = 0; i < MAX_CONNECTIONS_PER_IP; i++) {
+      expect(guard.checkUpgrade('203.0.113.10')).toEqual({ ok: true });
+      guard.onOpen('203.0.113.10');
+    }
+    expect(guard.getIpConnections('203.0.113.10')).toBe(MAX_CONNECTIONS_PER_IP);
+    expect(guard.checkUpgrade('203.0.113.10')).toMatchObject({ ok: false, status: 429 });
+
+    // Releasing a slot allows a new connection.
+    guard.onClose('203.0.113.10');
+    expect(guard.getIpConnections('203.0.113.10')).toBe(MAX_CONNECTIONS_PER_IP - 1);
+    expect(guard.checkUpgrade('203.0.113.10')).toEqual({ ok: true });
+
+    // Upgrade rate limit within window.
+    const rateIp = '203.0.113.20';
+    for (let i = 0; i < MAX_UPGRADES_PER_IP_WINDOW; i++) {
+      expect(guard.checkUpgrade(rateIp)).toEqual({ ok: true });
+    }
+    expect(guard.checkUpgrade(rateIp)).toMatchObject({ ok: false, status: 429 });
+    clock += UPGRADE_WINDOW_MS + 1;
+    expect(guard.checkUpgrade(rateIp)).toEqual({ ok: true });
+
+    // Unknown IP bypasses per-IP cap but is still bounded by the global cap.
+    for (let i = guard.getActiveConnections(); i < MAX_SNAKE_CONNECTIONS; i++) {
+      expect(guard.checkUpgrade('unknown')).toEqual({ ok: true });
+      guard.onOpen('unknown');
+    }
+    expect(guard.getActiveConnections()).toBe(MAX_SNAKE_CONNECTIONS);
+    expect(guard.checkUpgrade('unknown')).toMatchObject({ ok: false, status: 503 });
+
+    // Cooldown and message pacing helpers.
+    const lastRespawn = clock;
+    expect(guard.canRespawn(lastRespawn)).toBe(false);
+    clock += RESPAWN_COOLDOWN_MS;
+    expect(guard.canRespawn(lastRespawn)).toBe(true);
+
+    const lastMsg = clock;
+    expect(guard.isMessageAllowed(lastMsg)).toBe(false);
+    clock += MIN_MESSAGE_INTERVAL_MS;
+    expect(guard.isMessageAllowed(lastMsg)).toBe(true);
+  });
+
+  it('drops only one orb when a fresh spawn with zero score dies', () => {
+    const { game, a, b } = arena();
+    expect(a.score).toBe(0);
+    expect(a.body.length).toBe(START_LENGTH);
+    const { x, y } = a.body[0];
+    b.body = [{ x: x + 28, y }, { x: x + 20, y }, { x: x + 12, y }];
+    game.tick();
+    expect(a.alive).toBe(false);
+    expect(game.snapshot().drops).toHaveLength(1);
+  });
+
+  it('caches /api/snake/status for 1 second per region before refreshing', async () => {
+    const { createApp } = await import('../src/server/app.ts');
+    let clock = 5_000;
+    let calls = 0;
+    const app = createApp({
+      now: () => clock,
+      getSnakeStatus: () => ({ players: ++calls, bots: 7, capacity: 128 }),
+    });
+
+    const first = (await (await app.fetch(new Request('http://localhost:3000/api/snake/status'))).json()) as { players: number; ts: number };
+    expect(first).toMatchObject({ players: 1, bots: 7, capacity: 128, ts: 5_000 });
+
+    clock += 500;
+    const second = (await (await app.fetch(new Request('http://localhost:3000/api/snake/status'))).json()) as { players: number; ts: number };
+    expect(second).toMatchObject({ players: 1, bots: 7, capacity: 128, ts: 5_000 });
+    expect(calls).toBe(1);
+
+    clock += 600;
+    const third = (await (await app.fetch(new Request('http://localhost:3000/api/snake/status'))).json()) as { players: number; ts: number };
+    expect(third).toMatchObject({ players: 2, bots: 7, capacity: 128, ts: 6_100 });
+    expect(calls).toBe(2);
+  });
+});
+
+
+

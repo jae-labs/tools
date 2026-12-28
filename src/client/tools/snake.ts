@@ -1,12 +1,14 @@
 import { suits } from '../../shared/snake-styles.ts';
 import { detectRegionFromHost, resolveRegionNodes } from '../../shared/regions.ts';
 import { restoreTrail, type Snake, POWERS, TICK_MS, type GameState } from '../../shared/snake.ts';
+import { SnakeGame } from '../../shared/snake-engine.ts';
 import { BACKGROUNDS, DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 import { effects, createRenderer } from './snake-render.ts';
 
 const BG_STORAGE_KEY = 'snakey-bg';
 const DOUBLE_TAP_MS = 340;
 const PROBE_TIMEOUT_MS = 3500;
+const CONNECT_TIMEOUT_MS = 5000;
 
 interface ServerEntry {
   id: string;
@@ -169,6 +171,16 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         <strong class="text-2xl uppercase tracking-widest">Game over</strong>
         <p id="snake-result"></p>
         <button id="snake-respawn" class="hero-cta-sm hero-cta-primary h-11 cursor-pointer px-6 font-black text-black">PLAY AGAIN</button>
+      </div>
+      <div id="snake-disconnect" hidden role="alertdialog" aria-labelledby="snake-disconnect-title">
+        <div class="snake-disconnect-card">
+          <strong id="snake-disconnect-title">Disconnected</strong>
+          <p id="snake-disconnect-msg">Check your signal and retry, or continue offline.</p>
+          <div class="snake-disconnect-actions">
+            <button type="button" id="snake-retry" class="hero-cta-sm hero-cta-primary h-11 cursor-pointer px-5 font-black text-black">RETRY</button>
+            <button type="button" id="snake-offline" class="hero-cta-sm h-11 cursor-pointer px-5 font-bold text-white snake-offline-btn">CONTINUE OFFLINE</button>
+          </div>
+        </div>
       </div>
       </div>
     </dialog>`;
@@ -448,19 +460,40 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   const end = output.querySelector<HTMLElement>('#snake-end')!;
   const result = output.querySelector<HTMLElement>('#snake-result')!;
   const respawn = output.querySelector<HTMLButtonElement>('#snake-respawn')!;
+  const disconnectEl = output.querySelector<HTMLElement>('#snake-disconnect')!;
+  const disconnectTitle = output.querySelector<HTMLElement>('#snake-disconnect-title')!;
+  const disconnectMsg = output.querySelector<HTMLElement>('#snake-disconnect-msg')!;
+  const retryBtn = output.querySelector<HTMLButtonElement>('#snake-retry')!;
+  const offlineBtn = output.querySelector<HTMLButtonElement>('#snake-offline')!;
   const stick = output.querySelector<HTMLElement>('#snake-stick')!;
   const knob = stick.querySelector('span')!;
   let trails = new Map<string, Snake>();
   let socket: WebSocket | null = null;
   let food: GameState['food'] = [];
   let playerId = '', nickname = '', lastRanking = '';
-  let retry = 0, timer = 0, angle = 0;
+  let timer = 0, offlineTimer = 0, connectTimeout = 0, angle = 0;
   let alive = false, boosting = false;
+  let playMode: 'idle' | 'connecting' | 'online' | 'offline' | 'disconnected' = 'idle';
+  let hasJoinedOnline = false;
+  let lastOnlinePlayer: Snake | null = null;
+  let offlineGame: SnakeGame | null = null;
   let keyBoosting = false, mouseBoosting = false;
   let doubleTapBoostId: number | null = null;
   let lastTapTime = 0;
   const secondaryPointers = new Set<number>();
   let origin: { x: number; y: number; id: number } | undefined;
+
+  function setConnectionBadge(state: 'idle' | 'connecting' | 'retrying' | 'online' | 'offline' | 'disconnected') {
+    connection.classList.remove('is-online', 'is-offline', 'is-disconnected');
+    switch (state) {
+      case 'idle': connection.textContent = ''; break;
+      case 'connecting': connection.textContent = 'Connecting…'; break;
+      case 'retrying': connection.textContent = 'Retrying…'; break;
+      case 'online': connection.textContent = 'Playing online'; connection.classList.add('is-online'); break;
+      case 'offline': connection.textContent = 'Playing offline'; connection.classList.add('is-offline'); break;
+      case 'disconnected': connection.textContent = 'Disconnected'; connection.classList.add('is-disconnected'); break;
+    }
+  }
 
   function syncBoost() {
     boosting = keyBoosting || mouseBoosting || doubleTapBoostId !== null || secondaryPointers.size > 0;
@@ -481,13 +514,20 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   function update(state: GameState) {
     const me = state.players.find(p => p.id === playerId);
     if (!me) return;
+    if (playMode === 'online' && me.alive) {
+      lastOnlinePlayer = {
+        ...me,
+        powers: { ...me.powers },
+        body: me.body.map(([x, y]) => [x, y] as [number, number]),
+      };
+    }
     if (alive !== me.alive) {
       resetInput();
       angle = me.angle;
       alive = me.alive;
       if (alive) canvas.focus();
     }
-    end.hidden = alive;
+    end.hidden = alive || !disconnectEl.hidden;
     if (!alive) result.textContent = `Score · ${me.score}`;
     if (origin) stick.classList.toggle('boosting', Boolean(me.boosting || boosting));
     const ranked = state.players.filter(p => p.alive).sort((a, b) => b.score - a.score);
@@ -522,12 +562,77 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     }
   }
 
-  function exit() {
-    clearTimeout(retry);
+  function showDisconnect(isRetry: boolean) {
+    playMode = 'disconnected';
+    alive = false;
+    resetInput();
+    end.hidden = true;
+    setConnectionBadge('disconnected');
+    retryBtn.disabled = false;
+    retryBtn.textContent = 'RETRY';
+    if (isRetry) {
+      disconnectTitle.textContent = 'Still disconnected';
+      disconnectMsg.textContent = 'Server is still down. Check your signal, retry again, or play offline.';
+      offlineBtn.textContent = 'PLAY OFFLINE';
+    } else if (hasJoinedOnline) {
+      disconnectTitle.textContent = 'Disconnected';
+      disconnectMsg.textContent = 'Check your signal. Retry connecting or continue offline.';
+      offlineBtn.textContent = 'CONTINUE OFFLINE';
+    } else {
+      disconnectTitle.textContent = 'Disconnected';
+      disconnectMsg.textContent = 'Could not reach the server. Check your signal, retry, or play offline.';
+      offlineBtn.textContent = 'PLAY OFFLINE';
+    }
+    disconnectEl.hidden = false;
+  }
+
+  function startOffline() {
+    clearTimeout(connectTimeout);
+    connectTimeout = 0;
     clearInterval(timer);
+    timer = 0;
+    clearInterval(offlineTimer);
     const current = socket;
     socket = null;
     current?.close();
+
+    playMode = 'offline';
+    disconnectEl.hidden = true;
+    end.hidden = true;
+    trails.clear();
+    lastRanking = '';
+    setConnectionBadge('offline');
+
+    const localGame = new SnakeGame();
+    offlineGame = localGame;
+    playerId = 'local-player';
+    const restored = lastOnlinePlayer ? localGame.continueOffline(playerId, lastOnlinePlayer) : false;
+    if (!restored) localGame.join(playerId, nickname, false, selected);
+    localGame.addBots();
+    update(localGame.snapshot());
+
+    offlineTimer = window.setInterval(() => {
+      if (!offlineGame || playMode !== 'offline') return;
+      offlineGame.turn(playerId, angle, boosting);
+      offlineGame.tick();
+      update(offlineGame.snapshot());
+    }, TICK_MS);
+  }
+
+  function exit() {
+    clearTimeout(connectTimeout);
+    connectTimeout = 0;
+    clearInterval(timer);
+    timer = 0;
+    clearInterval(offlineTimer);
+    offlineTimer = 0;
+    const current = socket;
+    socket = null;
+    current?.close();
+    offlineGame = null;
+    lastOnlinePlayer = null;
+    hasJoinedOnline = false;
+    playMode = 'idle';
     nickname = playerId = lastRanking = '';
     alive = false;
     resetInput();
@@ -539,43 +644,91 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     name.disabled = serverBtn.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = false;
     board.replaceChildren();
     for (const { badge } of badges) badge.textContent = '';
-    connection.textContent = stats.textContent = count.textContent = '';
+    setConnectionBadge('idle');
+    stats.textContent = count.textContent = '';
+    retryBtn.disabled = false;
+    retryBtn.textContent = 'RETRY';
+    disconnectEl.hidden = true;
     end.hidden = true;
   }
 
-  function connect() {
+  function connect(isRetry = false) {
+    clearTimeout(connectTimeout);
+    connectTimeout = 0;
+    clearInterval(offlineTimer);
+    offlineTimer = 0;
+    offlineGame = null;
+    const previousSocket = socket;
+    socket = null;
+    previousSocket?.close();
+
+    playMode = 'connecting';
+    setConnectionBadge(isRetry ? 'retrying' : 'connecting');
+    retryBtn.disabled = true;
+    retryBtn.textContent = 'RETRYING…';
+
     const url = new URL('/ws/snake', activeServer().url);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    const current = new WebSocket(url);
+    let current: WebSocket;
+    try {
+      current = new WebSocket(url);
+    } catch {
+      showDisconnect(isRetry);
+      return;
+    }
     socket = current;
-    current.onopen = () => current.send(JSON.stringify({ type: 'join', name: nickname, look: selected }));
+    let joinedThisSocket = false;
+    connectTimeout = window.setTimeout(() => {
+      if (socket === current && !joinedThisSocket) current.close();
+    }, CONNECT_TIMEOUT_MS);
+
+    current.onopen = () => {
+      if (socket !== current) return;
+      current.send(JSON.stringify({ type: 'join', name: nickname, look: selected }));
+    };
     current.onmessage = event => {
       if (socket !== current) return;
       let data;
-      try { data = JSON.parse(String(event.data)); } catch { connection.textContent = 'Invalid server update'; return; }
+      try { data = JSON.parse(String(event.data)); } catch { return; }
       if (data.type === 'joined') {
+        joinedThisSocket = true;
+        clearTimeout(connectTimeout);
+        connectTimeout = 0;
+        hasJoinedOnline = true;
+        playMode = 'online';
         playerId = data.id;
-        connection.textContent = 'Connected';
+        disconnectEl.hidden = true;
+        retryBtn.disabled = false;
+        retryBtn.textContent = 'RETRY';
+        setConnectionBadge('online');
       } else if (data.type === 'state') {
         if (data.food) food = data.food;
         const players = data.players.map((p: Snake) => restoreTrail(p, trails.get(p.id)));
         trails = new Map(players.map((p: Snake) => [p.id, p]));
         update({ ...data, players, food });
+      } else if (data.type === 'error') {
+        exit();
+        status.textContent = data.message;
       }
-      else if (data.type === 'error') { exit(); status.textContent = data.message; }
     };
     current.onclose = () => {
-      if (socket !== current) return;
-      alive = false;
-      resetInput();
-      connection.textContent = 'Reconnecting…';
-      retry = window.setTimeout(connect, 2000);
+      if (socket !== current || playMode === 'offline' || playMode === 'idle') return;
+      clearTimeout(connectTimeout);
+      connectTimeout = 0;
+      socket = null;
+      showDisconnect(isRetry);
     };
+  }
+
+  function handleBrowserOffline() {
+    if ((playMode === 'online' || playMode === 'connecting') && socket) {
+      socket.close();
+    }
   }
 
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (socket) return;
+    if (playMode !== 'idle') return;
     nickname = (name.value.trim() || 'Guest' + Math.floor(1000 + Math.random() * 9000)).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20);
     if (!nickname) { status.textContent = 'Enter a name using letters or numbers'; return; }
     status.textContent = '';
@@ -583,16 +736,26 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     name.disabled = serverBtn.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = true;
     game.showModal();
     observer?.observe(game);
-    connection.textContent = 'Connecting…';
-    connect();
+    hasJoinedOnline = false;
+    lastOnlinePlayer = null;
+    connect(false);
     // Repeat the latest intent so a rate-limited packet cannot leave boost latched.
     timer = window.setInterval(() => {
-      if (alive && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'turn', angle, boost: boosting }));
+      if (playMode === 'online' && alive && socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'turn', angle, boost: boosting }));
+      }
     }, TICK_MS);
   });
+  retryBtn.onclick = () => connect(true);
+  offlineBtn.onclick = () => startOffline();
   leave.onclick = exit;
   game.oncancel = exit;
   respawn.onclick = () => {
+    if (playMode === 'offline' && offlineGame) {
+      offlineGame.respawn(playerId);
+      update(offlineGame.snapshot());
+      return;
+    }
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'respawn' }));
   };
   game.onkeydown = event => {
@@ -655,11 +818,13 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   canvas.onpointercancel = releasePointer;
   canvas.onlostpointercapture = releasePointer;
   window.addEventListener('blur', resetInput);
+  window.addEventListener('offline', handleBrowserOffline);
   return () => {
     probeController?.abort();
     clearTimeout(secondProbeTimer);
     clearInterval(animation);
     exit();
     window.removeEventListener('blur', resetInput);
+    window.removeEventListener('offline', handleBrowserOffline);
   };
 }
