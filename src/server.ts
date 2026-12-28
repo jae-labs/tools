@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { serve } from 'bun';
 import service from '../service.ts';
 import { createApp, type StaticAssetResult } from './server/app.ts';
+import { TICK_MS } from './shared/snake.ts';
 import { SnakeGame } from './server/games/snake.ts';
 import { isAllowedSnakeOrigin } from './server/games/snake-origin.ts';
 
@@ -83,7 +84,7 @@ const server = serve<SnakeSocket>({
     idleTimeout: 30,
     sendPings: true,
     maxPayloadLength: 1024,
-    backpressureLimit: 65536,
+    backpressureLimit: 524288,
     closeOnBackpressureLimit: true,
     open() { snakeConnections++; },
     message(socket, message) {
@@ -91,7 +92,7 @@ const server = serve<SnakeSocket>({
       const now = Date.now();
       if (now - socket.data.lastMessage < 40) return;
       socket.data.lastMessage = now;
-      let input: { type?: string; name?: unknown; direction?: unknown };
+      let input: { type?: string; name?: unknown; angle?: unknown; boost?: unknown };
       try { input = JSON.parse(message); } catch { return; }
       if (!input || typeof input !== 'object') return;
       if (input.type === 'join' && !socket.data.joined && typeof input.name === 'string') {
@@ -101,8 +102,8 @@ const server = serve<SnakeSocket>({
         socket.subscribe('snake');
         socket.send(JSON.stringify({ type: 'joined', id: socket.data.id }));
         server.publish('snake', JSON.stringify(snake.snapshot()));
-        snakeTimer ??= setInterval(() => { snake.tick(); server.publish('snake', JSON.stringify(snake.snapshot())); }, 150);
-      } else if (input.type === 'turn') snake.turn(socket.data.id, input.direction);
+        snakeTimer ??= setInterval(() => { snake.tick(); server.publish('snake', JSON.stringify(snake.broadcastFrame())); }, TICK_MS);
+      } else if (input.type === 'turn') snake.turn(socket.data.id, input.angle, input.boost);
       else if (input.type === 'respawn') snake.respawn(socket.data.id);
     },
     close(socket) {
