@@ -467,9 +467,35 @@ body:has(#snake-game[open]) { overflow: hidden; }
   position: absolute; top: max(14px, env(safe-area-inset-top)); pointer-events: none;
   text-shadow: 0 1px 3px black;
 }
-.snake-hud { left: max(14px, env(safe-area-inset-left)); z-index: 1; }
+.snake-hud { left: max(14px, env(safe-area-inset-left)); z-index: 3; }
 #snake-leave { pointer-events: auto; margin-bottom: 6px; }
-#snake-connection { color: #a4bbcb; font-size: 10px; }
+#snake-connection {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 4px;
+  padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800;
+  letter-spacing: .04em; background: #080f26b8; border: 1px solid #8ea6d644; color: #c7d6f0;
+}
+#snake-connection:empty { display: none; }
+#snake-connection::before {
+  content: ''; width: 7px; height: 7px; border-radius: 50%; background: #9bb0d6;
+}
+#snake-connection.is-online {
+  border-color: #38ff7a66; color: #c8ffda;
+}
+#snake-connection.is-online::before {
+  background: #38ff7a; box-shadow: 0 0 6px #38ff7aaa;
+}
+#snake-connection.is-offline {
+  border-color: #ffcf5466; color: #ffe9ad;
+}
+#snake-connection.is-offline::before {
+  background: #ffcf54; box-shadow: 0 0 6px #ffcf5499;
+}
+#snake-connection.is-disconnected {
+  border-color: #ff6b7d80; color: #ffd0d6;
+}
+#snake-connection.is-disconnected::before {
+  background: #ff5b6e; box-shadow: 0 0 6px #ff5b6eaa;
+}
 .snake-ranking {
   right: max(10px, env(safe-area-inset-right)); width: min(45%, 218px); padding: 9px 10px;
   font-size: clamp(10px, 2.85vw, 12px); font-variant-numeric: tabular-nums;
@@ -510,11 +536,32 @@ body:has(#snake-game[open]) { overflow: hidden; }
   background: #ffdf51cc;
   box-shadow: 0 0 16px #ffdf51aa;
 }
-#snake-end {
+#snake-end, #snake-disconnect {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 16px; background: #030512c9;
+  justify-content: center; gap: 16px; background: #030512c9; z-index: 2; padding: 20px;
 }
-#snake-stick[hidden], #snake-end[hidden] { display: none; }
+.snake-disconnect-card {
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px;
+  width: min(100%, 360px); padding: 22px 20px; border-radius: 20px;
+  background: linear-gradient(165deg, #25175d, #0f1030 78%);
+  border: 1.5px solid #ff6b7d88; box-shadow: 0 14px 44px #02000fcc, inset 0 1px #ffffff24;
+}
+.snake-disconnect-card strong {
+  font-size: 20px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: #ff99a8;
+}
+.snake-disconnect-card p {
+  margin: 0; font: 600 13px/1.45 system-ui, sans-serif; color: #e2e8ff;
+}
+.snake-disconnect-actions {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 4px;
+}
+.snake-offline-btn {
+  background: #232a5c; border: 1.5px solid #ffcf54aa; color: #ffe9ad;
+  border-radius: 999px; transition: background 120ms ease, border-color 120ms ease;
+}
+.snake-offline-btn:hover { background: #303978; border-color: #ffcf54; }
+#snake-retry:disabled { opacity: .65; cursor: wait; }
+#snake-stick[hidden], #snake-end[hidden], #snake-disconnect[hidden] { display: none; }
 
 #snake-stats { white-space: pre-line; font-size: clamp(10px, 3vw, 12px); }
 /* Snakey owns its title and stage while the shared workspace keeps navigation. */

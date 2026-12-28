@@ -355,3 +355,29 @@ describe('snakey arena backgrounds', () => {
   });
 });
 
+describe('snake offline continuation', () => {
+  it('preserves score, length, style, and powers when continuing offline with bots', () => {
+    const game = new SnakeGame(() => 0.25);
+    const ok = game.continueOffline('local-player', {
+      name: 'Alice',
+      look: 4,
+      colour: suits[4].colour,
+      score: 42,
+      length: 55,
+      angle: 0.7,
+      powers: { vision: 50, shield: 0, giant: 20, magnet: 0 },
+      body: [[120, 120], [112, 120], [104, 120]],
+    });
+    expect(ok).toBe(true);
+    game.addBots();
+    const p = game.players.get('local-player')!;
+    expect(p.alive).toBe(true);
+    expect(p.score).toBe(42);
+    expect(p.length).toBe(55);
+    expect(p.look).toBe(4);
+    expect(p.powers).toEqual({ vision: 50, shield: 0, giant: 20, magnet: 0 });
+    expect(game.status(128)).toEqual({ players: 1, bots: 7, capacity: 128 });
+  });
+});
+
+
