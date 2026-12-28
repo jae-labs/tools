@@ -456,20 +456,42 @@
   color: #ffffff !important;
 }
 
-.snake-control {
-  border: 1px solid rgba(0, 255, 255, .4);
-  border-radius: .375rem;
-  background: #071118;
-  color: #00ffff;
-  width: 3rem;
-  height: 3rem;
-  font-size: 1.25rem;
-  cursor: pointer;
-  touch-action: manipulation;
+body:has(#snake-game[open]) { overflow: hidden; }
+#snake-game {
+  position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; overflow: hidden; background: #030512; color: white;
+  font: bold 12px/1.6 monospace; user-select: none; touch-action: none;
 }
-.snake-control:hover { background: #12313a; }
-
-.snake-arena {
-  width: min(100%, 70vh, 720px);
-  width: min(100%, 70dvh, 720px);
+#snake-canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+.snake-hud, .snake-ranking {
+  position: absolute; top: max(14px, env(safe-area-inset-top)); pointer-events: none;
+  text-shadow: 0 1px 3px black;
+}
+.snake-hud { left: max(14px, env(safe-area-inset-left)); z-index: 1; }
+#snake-leave { pointer-events: auto; margin-bottom: 6px; }
+#snake-connection { color: #a4bbcb; font-size: 10px; }
+.snake-ranking {
+  right: max(14px, env(safe-area-inset-right)); width: min(42%, 220px); padding: 10px 12px;
+  background: #030512b3; border: 1px solid #00ffff30; border-radius: 12px;
+}
+.snake-ranking li { display: flex; justify-content: space-between; gap: 6px; }
+#snake-boost, #snake-stick {
+  position: absolute; border-radius: 50%; display: grid; place-items: center;
+  background: #00ffff12; border: 1px solid #00ffff80; color: cyan; touch-action: none;
+}
+#snake-boost {
+  right: max(24px, env(safe-area-inset-right)); bottom: max(32px, env(safe-area-inset-bottom));
+  width: 80px; height: 80px; letter-spacing: 2px; cursor: pointer;
+}
+#snake-boost.active { background: cyan; color: black; box-shadow: 0 0 32px #00ffff66; }
+#snake-stick { transform: translate(-50%, -50%); pointer-events: none; width: 104px; height: 104px; }
+#snake-stick span { width: 34px; height: 34px; background: #00ffffaa; border-radius: 50%; }
+#snake-end {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 16px; background: #030512c9;
+}
+#snake-stick[hidden], #snake-end[hidden] { display: none; }
+@media (max-height: 480px) {
+  .snake-ranking li:nth-child(n+3) { display: none; }
+  #snake-boost { bottom: 14px; width: 64px; height: 64px; }
 }

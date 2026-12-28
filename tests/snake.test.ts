@@ -1,100 +1,109 @@
 import { describe, expect, it } from 'vitest';
-import { SnakeGame, SNAKE_SIZE } from '../src/server/games/snake.ts';
+import { SnakeGame } from '../src/server/games/snake.ts';
+import { SIZE, START_LENGTH, MIN_LENGTH, delta } from '../src/shared/snake.ts';
+
+function arena() {
+  const game = new SnakeGame(() => .5);
+  game.join('a', 'Alice');
+  game.join('b', 'Bob');
+  const a = game.players.get('a')!, b = game.players.get('b')!;
+  return { game, a, b };
+}
 
 describe('multiplayer snake', () => {
-  it('keeps players in the same game and removes disconnected players', () => {
-    const game = new SnakeGame(() => 0.5);
-    expect(game.join('one', 'Alice')).toBe(true);
-    expect(game.join('two', 'Bob')).toBe(true);
+  it('separates spawns, reuses colours and removes disconnected players', () => {
+    const { game, a, b } = arena();
+    expect(game.join('a', 'Carol')).toBe(false);
     expect(game.snapshot().players.map(p => p.name)).toEqual(['Alice', 'Bob']);
-    game.leave('one');
+    expect(a.colour).not.toBe(b.colour);
+    const points = [...a.body, ...b.body, ...game.food, ...game.obstacles];
+    expect(new Set(points.map(p => JSON.stringify(p))).size).toBe(START_LENGTH * 2 + game.food.length + game.obstacles.length);
+    game.leave('a');
     expect(game.snapshot().players.map(p => p.name)).toEqual(['Bob']);
+    game.join('c', 'Carol');
+    expect(game.players.get('c')!.colour).toBe(a.colour);
   });
-  it('spawns visible snakes without overlapping food or other players', () => {
-    const game = new SnakeGame(() => 0.5);
-    expect(game.join('one', 'Alice')).toBe(true);
-    expect(game.join('two', 'Bob')).toBe(true);
-    const players = [...game.players.values()];
-    const positions = players.flatMap(player => player.body.map(point => `${point.x},${point.y}`));
-    expect(players.every(player => player.body.length === 4)).toBe(true);
-    expect(new Set(positions).size).toBe(8);
-    expect(game.food.every(point => !positions.includes(`${point.x},${point.y}`))).toBe(true);
-  });
-  it('grows when eating and respawns after a collision', () => {
-    const game = new SnakeGame(() => 0.5);
-    game.join('one', 'Alice');
-    const player = game.players.get('one')!;
-    player.body = [{ x: 2, y: 2 }];
-    game.food = [{ x: 3, y: 2 }]; game.obstacles = [];
-    game.tick();
-    expect(player.score).toBe(1);
-    expect(player.body).toHaveLength(2);
-    game.obstacles = [{ x: 4, y: 2 }];
-    game.tick();
-    expect(player.alive).toBe(false);
-    game.respawn('one');
-    expect(player.alive).toBe(true);
-    expect(player.score).toBe(0);
-  });
-  it('wraps in every direction and ignores its own body', () => {
-    const game = new SnakeGame(() => 0.5);
-    game.join('one', 'Alice'); game.obstacles = [];
-    const player = game.players.get('one')!;
-    const cases = [
-      { direction: 'right' as const, from: { x: SNAKE_SIZE - 1, y: 10 }, to: { x: 0, y: 10 } },
-      { direction: 'left' as const, from: { x: 0, y: 10 }, to: { x: SNAKE_SIZE - 1, y: 10 } },
-      { direction: 'up' as const, from: { x: 10, y: 0 }, to: { x: 10, y: SNAKE_SIZE - 1 } },
-      { direction: 'down' as const, from: { x: 10, y: SNAKE_SIZE - 1 }, to: { x: 10, y: 0 } },
-    ];
-    for (const { direction, from, to } of cases) {
-      player.body = [from]; player.direction = direction; player.next = direction; game.food = [];
-      game.tick(); expect(player.body[0]).toEqual(to); expect(player.alive).toBe(true);
-    }
-    player.body = [{ x: 2, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 3 }, { x: 3, y: 2 }, { x: 4, y: 2 }];
-    player.direction = 'right'; player.next = 'right'; game.food = [];
-    game.tick(); expect(player.alive).toBe(true);
-  });
-  it('kills only the snake whose head hits another snake', () => {
-    const game = new SnakeGame(() => 0.5);
-    game.join('one', 'Alice'); game.join('two', 'Bob'); game.obstacles = []; game.food = [];
-    const a = game.players.get('one')!, b = game.players.get('two')!;
-    a.body = [{ x: 4, y: 3 }]; a.direction = 'right'; a.next = 'right';
-    b.body = [{ x: 7, y: 3 }, { x: 7, y: 4 }, { x: 6, y: 4 }, { x: 5, y: 4 }, { x: 5, y: 3 }, { x: 5, y: 2 }];
-    b.direction = 'right'; b.next = 'right';
-    game.tick(); expect(a.alive).toBe(false); expect(b.alive).toBe(true);
-  });
-  it('places obstacles away from food and spawns, and reuses an available colour', () => {
-    const game = new SnakeGame(() => 0.5);
-    expect(game.obstacles.length).toBeGreaterThan(0);
-    const blocked = new Set(game.obstacles.map(p => `${p.x},${p.y}`));
-    expect(game.food.every(p => !blocked.has(`${p.x},${p.y}`))).toBe(true);
-    game.join('one', 'Alice'); game.join('two', 'Bob');
-    const alice = game.players.get('one')!, bob = game.players.get('two')!;
-    expect(alice.colour).not.toBe(bob.colour);
-    expect([...alice.body, ...bob.body].every(p => !blocked.has(`${p.x},${p.y}`))).toBe(true);
-    const released = alice.colour; game.leave('one'); game.join('three', 'Carol');
-    expect(game.players.get('three')!.colour).toBe(released);
-  });
-  it('resolves a simultaneous head swap as a collision', () => {
-    const game = new SnakeGame(() => 0.5);
-    game.join('one', 'Alice'); game.join('two', 'Bob'); game.obstacles = []; game.food = [];
-    const a = game.players.get('one')!, b = game.players.get('two')!;
-    a.body = [{ x: 2, y: 2 }]; a.direction = 'right'; a.next = 'right';
-    b.body = [{ x: 3, y: 2 }]; b.direction = 'left'; b.next = 'left';
-    game.tick(); expect(a.alive).toBe(false); expect(b.alive).toBe(false);
-    a.alive = true; b.alive = true;
-    a.body = [{ x: SNAKE_SIZE - 1, y: 2 }]; b.body = [{ x: 0, y: 2 }];
-    game.tick(); expect(a.alive).toBe(false); expect(b.alive).toBe(false);
-  });
-  it('rejects reverse and invalid moves and resolves simultaneous head collisions', () => {
-    const game = new SnakeGame(() => 0.5);
-    game.join('one', 'Alice'); game.join('two', 'Bob');
-    const a = game.players.get('one')!; const b = game.players.get('two')!;
-    a.body = [{ x: 2, y: 2 }]; b.body = [{ x: 4, y: 2 }]; b.direction = 'left'; b.next = 'left';
+
+  it('publishes food on changes, join and periodic resync', () => {
+    const { game } = arena();
+    expect(game.broadcastFrame()).toHaveProperty('food');
+    expect(game.broadcastFrame()).not.toHaveProperty('food');
+    expect(game.snapshot()).toHaveProperty('food');
     game.food = [];
-    game.turn('one', 'left'); game.turn('one', 'toString');
+    expect(game.broadcastFrame()).toHaveProperty('food', []);
+    for (let i = 1; i < 40; i++) expect(game.broadcastFrame()).not.toHaveProperty('food');
+    expect(game.broadcastFrame()).toHaveProperty('food', []);
+  });
+
+  it('turns gradually, rejects invalid inputs and bounds the boost cost', () => {
+    const { game, a } = arena();
+    game.leave('b');
+    game.obstacles = [];
+    game.turn('a', NaN, true);
+    game.turn('a', 'left', true);
+    game.turn('a', 1, 'true');
+    expect(a.boosting).toBe(false);
+    expect(a.target).toBe(0);
+    game.turn('a', 1, true);
+    const head = a.body[0];
     game.tick();
-    expect(a.alive).toBe(false); expect(b.alive).toBe(false);
+    expect(a.angle).toBeCloseTo(.3);
+    expect(Math.hypot(delta(a.body[0].x - head.x), delta(a.body[0].y - head.y))).toBeCloseTo(16);
+    for (let i = 0; i < 50; i++) game.tick();
+    expect(a.angle).toBeCloseTo(1);
+    expect(a.boosting).toBe(false);
+    expect(a.body.length).toBe(MIN_LENGTH);
+  });
+
+  it('grows after eating, scatters food on death and resets on replay', () => {
+    const { game, a } = arena();
+    const { x, y } = a.body[0];
+    game.food = [{ x: x + 8, y }];
+    game.tick(); game.tick(); game.tick();
+    expect(a.score).toBe(1);
+    expect(a.body.length).toBe(START_LENGTH + 2);
+    game.obstacles = [{ x: x + 68, y }];
+    game.tick();
+    expect(a.alive).toBe(false);
+    expect(game.food.length).toBeGreaterThan(1);
+    game.respawn('a');
+    expect(a.alive).toBe(true);
+    expect(a.score).toBe(0);
+    expect(a.body).toHaveLength(START_LENGTH);
+  });
+
+  it('wraps on both axes and ignores its own body', () => {
+    const { game, a } = arena();
+    for (const [angle, x, y, nx, ny] of [
+      [0, SIZE - 4, 10, 4, 10], [Math.PI, 4, 10, SIZE - 4, 10],
+      [Math.PI / 2, 10, SIZE - 4, 10, 4], [-Math.PI / 2, 10, 4, 10, SIZE - 4],
+    ]) {
+      a.angle = a.target = angle;
+      a.body = [{ x, y }, { x: nx, y: ny }];
+      game.tick();
+      expect(a.body[0].x).toBeCloseTo(nx);
+      expect(a.body[0].y).toBeCloseTo(ny);
+      expect(a.alive).toBe(true);
+    }
+  });
+
+  it('kills only the head striking a rival trail', () => {
+    const { game, a, b } = arena();
+    a.body = [{ x: 10, y: 10 }];
+    b.body = Array.from({ length: 10 }, (_, i) => ({ x: 100 - i * 8, y: 10 }));
+    game.tick();
+    expect(a.alive).toBe(false);
+    expect(b.alive).toBe(true);
+  });
+
+  it.each([[100, 140], [SIZE - 20, 20]])('resolves simultaneous head impacts at %i and %i', (x, other) => {
+    const { game, a, b } = arena();
+    a.body = [{ x, y: 10 }];
+    b.body = [{ x: other, y: 10 }];
+    b.angle = b.target = Math.PI;
+    game.tick();
+    expect(a.alive).toBe(false);
+    expect(b.alive).toBe(false);
   });
 });
 

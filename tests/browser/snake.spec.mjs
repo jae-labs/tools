@@ -12,23 +12,18 @@ test('joins the arena and displays other players', async ({ context, page, baseU
       if (text === 'Alice' || text === 'Bob') window.snakeNameDrawn = true;
       return fillText.call(this, text, ...args);
     };
-    const roundRect = CanvasRenderingContext2D.prototype.roundRect;
-    CanvasRenderingContext2D.prototype.roundRect = function (x, y, width, ...args) {
-      if (this.fillStyle === '#00ffff' && width === 13) (window.snakeSegmentPositions ??= []).push(x);
-      return roundRect.call(this, x, y, width, ...args);
-    };
     class MockSocket {
       static OPEN = 1;
       readyState = 1;
       constructor() { window.snakeSocket = this; queueMicrotask(() => this.onopen?.()); }
       send(message) {
-        window.snakeLastAction = JSON.parse(message).type;
+        window.snakeInput = JSON.parse(message); window.snakeLastAction = window.snakeInput.type;
         if (window.snakeLastAction !== 'join') return;
         queueMicrotask(() => {
           this.onmessage?.({ data: JSON.stringify({ type: 'joined', id: 'alice' }) });
-          this.onmessage?.({ data: JSON.stringify({ type: 'state', size: 48, food: [], obstacles: [{ x: 4, y: 1 }], players: [
-            { id: 'alice', name: 'Alice', colour: '#00ffff', body: [{ x: 0, y: 1 }, { x: 47, y: 1 }], alive: true, score: 2 },
-            { id: 'bob', name: 'Bob', colour: '#f3eb2c', body: [{ x: 3, y: 1 }], alive: true, score: 1 },
+          this.onmessage?.({ data: JSON.stringify({ type: 'state', food: [[50,50]], obstacles: [[100,0]], players: [
+            { id: 'alice', name: 'Alice', colour: '#00ffff', angle: 0, body: [[0,0],[2872,0],[2864,0],[2856,0]], alive: true, score: 2 },
+            { id: 'bob', name: 'Bob', colour: '#f3eb2c', angle: 0, body: [[50,100]], alive: true, score: 1 },
           ] }) });
         });
       }
@@ -49,31 +44,46 @@ test('joins the arena and displays other players', async ({ context, page, baseU
   await nameInput.fill('Alice');
   await expect(page.getByRole('button', { name: 'JOIN ARENA' })).toHaveClass(/hero-cta-primary/);
   await page.getByRole('button', { name: 'JOIN ARENA' }).click();
-  await expect(page.getByRole('status')).toContainText('Connected');
+  await expect(page.locator('#snake-connection')).toContainText('Connected');
   await expect(page.locator('#snake-leaderboard')).toContainText('Alice (you)');
   await expect(page.locator('#snake-leaderboard')).toContainText('Bob');
-  await expect(page.locator('#snake-overlay')).toBeHidden();
+  await expect(page.locator('#snake-end')).toBeHidden();
   await expect(page.locator('#snake-count')).toHaveText('2 players');
   expect(await page.evaluate(() => window.snakeNameDrawn)).toBeUndefined();
-  expect(await page.evaluate(() => window.snakeSegmentPositions)).toEqual(expect.arrayContaining([1, 706]));
-  const obstaclePixel = await page.locator('#snake-canvas').evaluate(canvas => {
-    return [...canvas.getContext('2d').getImageData(67, 22, 1, 1).data];
-  });
-  expect(obstaclePixel[0]).toBeGreaterThan(100);
-  const mobileCanvas = await page.locator('#snake-canvas').boundingBox();
-  expect(Math.abs(mobileCanvas.width - mobileCanvas.height)).toBeLessThan(2);
-  expect(mobileCanvas.height).toBeLessThanOrEqual(844 * 0.7 + 2);
-  await page.setViewportSize({ width: 1280, height: 720 });
-  const desktopCanvas = await page.locator('#snake-canvas').boundingBox();
-  expect(Math.abs(desktopCanvas.width - desktopCanvas.height)).toBeLessThan(2);
-  expect(desktopCanvas.height).toBeLessThanOrEqual(720 * 0.7 + 2);
-  await page.evaluate(() => window.snakeSocket.onmessage({ data: JSON.stringify({ type: 'state', size: 48, food: [], players: [
-    { id: 'alice', name: 'Alice', colour: '#00ffff', body: [{ x: 1, y: 1 }], alive: false, score: 2 },
+  const canvas = page.locator('#snake-canvas');
+  await expect.poll(() => canvas.evaluate(el => {
+    const ctx = el.getContext('2d');
+    const pixel = (x, y) => [...ctx.getImageData(el.width / 2 + x, el.height / 2 + y, 1, 1).data];
+    return [pixel(-18, 0)[1] > 100, pixel(83, 0)[0] > 100, pixel(42, 83)[0] > 100];
+  })).toEqual([true, true, true]);
+  const touch = await context.newCDPSession(page);
+  const finger = { x: 122, y: 522, id: 1 };
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...finger, y: 610 }] });
+  await expect(page.locator('#snake-stick')).toBeVisible();
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...finger, y: 610 }, { x: 325, y: 770, id: 2 }] });
+  await expect.poll(() => page.evaluate(() => window.snakeInput)).toEqual({ type: 'turn', angle: Math.PI / 2, boost: true });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.locator('#snake-stick')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.snakeInput.boost)).toBe(false);
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => canvas.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
+  }
+  await page.mouse.move(800, 520);
+  await page.mouse.down();
+  await expect.poll(() => page.evaluate(() => window.snakeInput)).toEqual({ type: 'turn', angle: Math.PI / 4, boost: true });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => window.snakeInput.boost)).toBe(false);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => page.evaluate(() => window.snakeInput.angle)).toBe(-Math.PI / 2);
+  await page.evaluate(() => window.snakeSocket.onmessage({ data: JSON.stringify({ type: 'state', food: [], obstacles: [], players: [
+    { id: 'alice', name: 'Alice', colour: '#00ffff', angle: 0, body: [[1,1]], alive: false, score: 2 },
   ] }) }));
   await expect(page.getByText('Game over')).toBeVisible();
   await page.getByRole('button', { name: 'PLAY AGAIN' }).click();
   expect(await page.evaluate(() => window.snakeLastAction)).toBe('respawn');
-  await expect(page.getByRole('button', { name: 'Move left' })).toBeVisible();
+  await expect(page.locator('#snake-game')).toBeVisible();
   await page.getByRole('button', { name: 'LEAVE ARENA' }).click();
   await expect(nameInput).toBeEnabled();
   await expect(page.getByLabel('Arena region')).toBeEnabled();

@@ -1,9 +1,7 @@
 import { detectRegionFromHost, resolveRegionNodes } from '../../shared/regions.ts';
 
-type Point = { x: number; y: number };
-type Player = { id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean };
-type GameState = { type: 'state'; size: number; food: Point[]; obstacles?: Point[]; players: Player[] };
-
+import { TICK_MS, type GameState } from '../../shared/snake.ts';
+import { createRenderer } from './snake-render.ts';
 
 export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () => void {
   controls.innerHTML = `
@@ -21,45 +19,40 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
           <span class="relative z-10 tracking-[0.16em]">JOIN ARENA</span>
           <span class="absolute inset-0 translate-y-full bg-white/20 transition-transform group-hover:translate-y-0"></span>
         </button>
-        <button id="snake-leave" type="button" class="hero-cta-sm hero-cta-danger relative hidden h-11 items-center justify-center px-6 text-xs font-black uppercase tracking-[0.16em] text-white cursor-pointer">LEAVE ARENA</button>
       </div>
     </form>`;
   output.innerHTML = `
-    <section class="overflow-hidden rounded-xl border border-[#00ffff]/30 bg-[#030508]">
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-3 font-fira text-xs sm:px-5">
-        <span class="font-bold uppercase tracking-[0.14em] text-[#00ffff]">● Live arena</span>
-        <span id="snake-status" role="status" class="text-[#aaa]">Enter your name to play</span>
+    <div id="snake-overlay" class="rounded-xl border border-cyan-400/30 bg-black/50 p-5 text-sm leading-relaxed text-gray-300">
+      <strong class="font-fira text-cyan-300">HOW TO PLAY</strong>
+      <p class="mt-2">Point, drag or use WASD / arrows to steer. Hold Boost, Space or the mouse button to trade length for speed.</p>
+      <p>Eat glowing orbs. Avoid red hazards and other snakes. Edges wrap around.</p>
+      <p class="mt-3 text-xs text-gray-400">Choose the same region as friends. Each server instance hosts its own arena.</p>
+      <p id="snake-status" role="status" class="mt-2 text-yellow-300"></p>
+    </div>
+    <dialog id="snake-game" aria-label="Multiplayer Snake">
+      <canvas id="snake-canvas" tabindex="0" aria-label="Snake arena"></canvas>
+      <div class="snake-hud">
+        <button id="snake-leave" class="hero-cta-sm hero-cta-danger h-11 cursor-pointer px-4 font-bold text-white">LEAVE ARENA</button>
+        <div id="snake-stats"></div>
+        <span id="snake-connection" role="status"></span>
       </div>
-      <div class="grid lg:grid-cols-[minmax(0,1fr)_230px]">
-        <div class="min-w-0 p-3 sm:p-5 lg:border-r lg:border-white/10">
-          <div class="snake-arena relative mx-auto overflow-hidden rounded-lg border border-[#00ffff]/25 bg-[#050b12]">
-            <canvas id="snake-canvas" width="720" height="720" aria-label="Snake arena" class="block aspect-square w-full"></canvas>
-            <div id="snake-overlay" class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#030508]/80 p-6 text-center">
-              <span id="snake-overlay-title" class="font-fira text-lg font-bold uppercase tracking-[0.12em] text-white">Ready to play?</span>
-              <span id="snake-overlay-hint" class="max-w-xs text-sm text-[#aaa]">Choose a name and a region, then join the arena.</span>
-              <button id="snake-respawn" type="button" class="hero-cta-sm hero-cta-primary relative hidden h-11 items-center justify-center px-6 text-xs font-black uppercase tracking-[0.16em] text-black cursor-pointer">PLAY AGAIN</button>
-            </div>
-          </div>
-          <div class="mt-4 flex flex-col items-center gap-2">
-            <span class="font-fira text-[10px] uppercase tracking-[0.14em] text-[#858585]">Move · arrows / WASD / touch</span>
-            <div class="grid grid-cols-3 gap-1.5" aria-label="Touch controls">
-              <span></span><button type="button" data-direction="up" aria-label="Move up" class="snake-control">↑</button><span></span>
-              <button type="button" data-direction="left" aria-label="Move left" class="snake-control">←</button><button type="button" data-direction="down" aria-label="Move down" class="snake-control">↓</button><button type="button" data-direction="right" aria-label="Move right" class="snake-control">→</button>
-            </div>
-          </div>
-        </div>
-        <aside class="border-t border-white/10 bg-black/40 p-4 sm:p-5 lg:border-t-0">
-          <div class="flex items-center justify-between gap-3"><h3 class="font-fira text-xs font-bold uppercase tracking-[0.14em] text-[#f3eb2c]">Leaderboard</h3><span id="snake-count" class="font-fira text-[10px] text-[#858585]">0 players</span></div>
-          <ol id="snake-leaderboard" class="mt-3 space-y-2 font-fira text-xs text-gray-300"></ol>
-          <p class="mt-5 text-xs leading-relaxed text-[#aaa]">The whole arena is visible. Collect food to grow; edges wrap around. Avoid obstacles and other snakes.</p>
-        </aside>
+      <aside class="snake-ranking">
+        <strong class="text-yellow-300">LEADERBOARD</strong>
+        <span id="snake-count" class="block text-gray-400"></span>
+        <ol id="snake-leaderboard" class="mt-1"></ol>
+      </aside>
+      <div id="snake-stick" hidden><span></span></div>
+      <button id="snake-boost" aria-label="Hold to boost">BOOST</button>
+      <div id="snake-end" hidden>
+        <strong class="text-2xl uppercase tracking-widest">Game over</strong>
+        <p id="snake-result"></p>
+        <button id="snake-respawn" class="hero-cta-sm hero-cta-primary h-11 cursor-pointer px-6 font-black text-black">PLAY AGAIN</button>
       </div>
-      <p class="border-t border-white/10 px-4 py-3 text-xs leading-relaxed text-[#858585]">Choose the same region as your friends. Arenas are separate per server instance and reset on restart.</p>
-    </section>`;
+    </dialog>`;
   const form = controls.querySelector<HTMLFormElement>('#snake-join')!;
   const name = controls.querySelector<HTMLInputElement>('#snake-name')!;
   const region = controls.querySelector<HTMLSelectElement>('#snake-region')!;
-  const leave = controls.querySelector<HTMLButtonElement>('#snake-leave')!;
+  const leave = output.querySelector<HTMLButtonElement>('#snake-leave')!;
   const knownRegion = detectRegionFromHost(location.host);
   const productionHost = location.hostname === 'tools.justanother.engineer' || knownRegion !== 'local';
   if (productionHost) {
@@ -74,98 +67,163 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   }
   const status = output.querySelector<HTMLElement>('#snake-status')!;
   const canvas = output.querySelector<HTMLCanvasElement>('#snake-canvas')!;
-  const ctx = canvas.getContext('2d');
+  const render = createRenderer(canvas);
+  const game = output.querySelector<HTMLDialogElement>('#snake-game')!;
   const board = output.querySelector<HTMLOListElement>('#snake-leaderboard')!;
   const count = output.querySelector<HTMLElement>('#snake-count')!;
-  const overlay = output.querySelector<HTMLElement>('#snake-overlay')!;
-  const overlayTitle = output.querySelector<HTMLElement>('#snake-overlay-title')!;
-  const overlayHint = output.querySelector<HTMLElement>('#snake-overlay-hint')!;
+  const stats = output.querySelector<HTMLElement>('#snake-stats')!;
+  const connection = output.querySelector<HTMLElement>('#snake-connection')!;
+  const end = output.querySelector<HTMLElement>('#snake-end')!;
+  const result = output.querySelector<HTMLElement>('#snake-result')!;
   const respawn = output.querySelector<HTMLButtonElement>('#snake-respawn')!;
-  let socket: WebSocket | null = null; let playerId = ''; let disposed = false; let retry: ReturnType<typeof setTimeout> | null = null; let nickname = '';
+  const boost = output.querySelector<HTMLButtonElement>('#snake-boost')!;
+  const stick = output.querySelector<HTMLElement>('#snake-stick')!;
+  const knob = stick.querySelector('span')!;
+  let socket: WebSocket | null = null;
+  let food: GameState['food'] = [];
+  let playerId = '', nickname = '', lastRanking = '';
+  let retry = 0, timer = 0, angle = 0;
+  let alive = false, boosting = false;
+  let origin: { x: number; y: number; id: number } | undefined;
 
-  function draw(state: GameState) {
-    const me = state.players.find(player => player.id === playerId);
-    board.replaceChildren();
+  function resetInput() {
+    boosting = false;
+    origin = undefined;
+    stick.hidden = true;
+  }
+
+  function update(state: GameState) {
+    const me = state.players.find(p => p.id === playerId);
+    if (!me) return;
+    if (alive !== me.alive) {
+      resetInput();
+      angle = me.angle;
+      alive = me.alive;
+      if (alive) canvas.focus();
+    }
+    end.hidden = alive;
+    if (!alive) result.textContent = `Score · ${me.score}`;
+    boost.classList.toggle('active', me.boosting);
+    stats.textContent = alive ? `Score ${me.score} · ${me.body.length} links` : `Score ${me.score}`;
+    stats.style.color = me.colour;
+    render.update(state, playerId);
+    const top = [...state.players].sort((a, b) => b.score - a.score).slice(0, 5);
+    const ranking = JSON.stringify(top.map(p => [p.id, p.score, p.alive]));
     count.textContent = `${state.players.length} ${state.players.length === 1 ? 'player' : 'players'}`;
-    for (const p of [...state.players].sort((a, b) => b.score - a.score).slice(0, 20)) {
-      const li = document.createElement('li'); li.className = 'flex items-center justify-between gap-2 rounded border border-white/10 bg-black/60 px-3 py-2';
-      const label = document.createElement('span'); label.className = 'min-w-0 truncate'; label.textContent = `${p.name}${p.id === playerId ? ' (you)' : ''}${p.alive ? '' : ' ✕'}`; label.style.color = p.colour;
-      const score = document.createElement('span'); score.className = 'shrink-0 text-white'; score.textContent = String(p.score); li.append(label, score); board.append(li);
+    if (ranking === lastRanking) return;
+    lastRanking = ranking;
+    board.replaceChildren();
+    for (const p of top) {
+      const row = document.createElement('li');
+      const label = document.createElement('span');
+      label.className = 'truncate';
+      label.textContent = p.name + (p.id === playerId ? ' (you)' : '') + (p.alive ? '' : ' ×');
+      label.style.color = p.colour;
+      row.append(label, String(p.score));
+      board.append(row);
     }
-    if (me) {
-      overlay.classList.toggle('hidden', me.alive);
-      overlay.classList.toggle('flex', !me.alive);
-      respawn.classList.toggle('hidden', me.alive);
-      respawn.classList.toggle('inline-flex', !me.alive);
-      if (!me.alive) { overlayTitle.textContent = 'Game over'; overlayHint.textContent = `Score: ${me.score} · Ready for another round?`; }
-    }
-    if (!ctx) return;
-    const view = state.size;
-    const cell = canvas.width / view;
-    const toX = (x: number) => x * cell;
-    const toY = (y: number) => y * cell;
-    ctx.fillStyle = '#050b12'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = '#10242c'; ctx.lineWidth = 1;
-    for (let i = 0; i <= view; i++) { ctx.beginPath(); ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, canvas.height); ctx.moveTo(0, i * cell); ctx.lineTo(canvas.width, i * cell); ctx.stroke(); }
-    for (const obstacle of state.obstacles ?? []) {
-      const x = toX(obstacle.x), y = toY(obstacle.y);
-      if (x >= canvas.width || y >= canvas.height) continue;
-      ctx.fillStyle = '#354454'; ctx.strokeStyle = '#ff6675'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(x + 2, y + 2, cell - 4, cell - 4, 5); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#ff6675'; ctx.fillRect(x + cell * .25, y + cell * .44, cell * .5, cell * .12);
-    }
-    for (const f of state.food) {
-      const x = toX(f.x) + cell / 2, y = toY(f.y) + cell / 2;
-      if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) continue;
-      ctx.shadowColor = '#f3eb2c'; ctx.shadowBlur = 18; ctx.fillStyle = '#f3eb2c';
-      ctx.beginPath(); ctx.arc(x, y, cell * .32, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0; ctx.fillStyle = '#fff9b0'; ctx.beginPath(); ctx.arc(x - cell * .06, y - cell * .06, cell * .09, 0, Math.PI * 2); ctx.fill();
-    }
-    for (const p of state.players.filter(player => player.alive)) {
-      ctx.shadowColor = p.colour; ctx.shadowBlur = 12;
-      for (let i = p.body.length - 1; i >= 0; i--) {
-        const part = p.body[i]; const x = toX(part.x), y = toY(part.y);
-        if (x < -cell || y < -cell || x > canvas.width || y > canvas.height) continue;
-        ctx.fillStyle = p.colour; ctx.globalAlpha = i === 0 ? 1 : .8;
-        ctx.beginPath(); ctx.roundRect(x + 1, y + 1, cell - 2, cell - 2, cell * .32); ctx.fill();
-      }
-      ctx.globalAlpha = 1; ctx.shadowBlur = 0;
-      const first = p.body[0]; const next = p.body[1]; const hx = toX(first.x), hy = toY(first.y);
-      if (hx < -cell || hy < -cell || hx > canvas.width || hy > canvas.height) continue;
-      const wrapDelta = (delta: number) => delta > 1 ? -1 : delta < -1 ? 1 : delta;
-      const dx = next ? wrapDelta(first.x - next.x) : 1, dy = next ? wrapDelta(first.y - next.y) : 0;
-      ctx.fillStyle = '#071118';
-      for (const side of [-1, 1]) {
-        const eyeX = hx + cell * (.5 + dx * .16 - dy * side * .19);
-        const eyeY = hy + cell * (.5 + dy * .16 + dx * side * .19);
-        ctx.beginPath(); ctx.arc(eyeX, eyeY, cell * .08, 0, Math.PI * 2); ctx.fill();
-      }
+  }
 
-    }
+  function exit() {
+    clearTimeout(retry);
+    clearInterval(timer);
+    const current = socket;
+    socket = null;
+    current?.close();
+    nickname = playerId = lastRanking = '';
+    alive = false;
+    resetInput();
+    render.stop();
+    game.close();
+    name.disabled = region.disabled = form.querySelector('button')!.disabled = false;
+    board.replaceChildren();
+    connection.textContent = stats.textContent = count.textContent = '';
+    end.hidden = true;
   }
+
   function connect() {
-    if (disposed || !nickname) return;
-    status.textContent = 'Connecting…';
-    const url = new URL('/ws/snake', region.value); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    const current = new WebSocket(url); socket = current;
+    const url = new URL('/ws/snake', region.value);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const current = new WebSocket(url);
+    socket = current;
     current.onopen = () => current.send(JSON.stringify({ type: 'join', name: nickname }));
-    current.onmessage = event => { try { const data = JSON.parse(String(event.data)); if (data.type === 'joined') { playerId = data.id; status.textContent = 'Connected · good luck!'; } else if (data.type === 'state') draw(data as GameState); else if (data.type === 'error') { status.textContent = data.message; nickname = ''; socket = null; current.close(); name.disabled = false; region.disabled = false; form.querySelector('button')!.disabled = false; leave.classList.add('hidden'); leave.classList.remove('inline-flex'); } } catch { status.textContent = 'Invalid server update'; } };
-    current.onclose = () => { if (!disposed && socket === current) { playerId = ''; status.textContent = 'Disconnected · reconnecting…'; retry = setTimeout(connect, 2000); } };
+    current.onmessage = event => {
+      if (socket !== current) return;
+      let data;
+      try { data = JSON.parse(String(event.data)); } catch { connection.textContent = 'Invalid server update'; return; }
+      if (data.type === 'joined') {
+        playerId = data.id;
+        connection.textContent = 'Connected';
+      } else if (data.type === 'state') {
+        if (data.food) food = data.food;
+        update({ ...data, food });
+      }
+      else if (data.type === 'error') { exit(); status.textContent = data.message; }
+    };
+    current.onclose = () => {
+      if (socket !== current) return;
+      alive = false;
+      resetInput();
+      connection.textContent = 'Reconnecting…';
+      retry = window.setTimeout(connect, 2000);
+    };
   }
-  const send = (direction: string) => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'turn', direction })); };
-  const onKey = (event: KeyboardEvent) => { if (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLSelectElement || document.activeElement instanceof HTMLTextAreaElement) return; if (socket?.readyState !== WebSocket.OPEN) return; const dirs: Record<string, string> = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' }; const direction = dirs[event.key]; if (direction) { event.preventDefault(); send(direction); } };
-  document.addEventListener('keydown', onKey);
-  form.addEventListener('submit', event => { event.preventDefault(); if (socket) return; nickname = name.value.trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20); if (!nickname) status.textContent = 'Enter a name using letters or numbers'; if (nickname) { name.disabled = true; region.disabled = true; form.querySelector('button')!.disabled = true; leave.classList.remove('hidden'); leave.classList.add('inline-flex'); connect(); } });
-  leave.addEventListener('click', () => {
-    if (retry) clearTimeout(retry);
-    const current = socket; socket = null; current?.close();
-    nickname = ''; playerId = ''; name.disabled = false; region.disabled = false;
-    form.querySelector('button')!.disabled = false; leave.classList.add('hidden'); leave.classList.remove('inline-flex');
-    status.textContent = 'Enter your name to play'; board.replaceChildren(); count.textContent = '0 players';
-    overlayTitle.textContent = 'Ready to play?'; overlayHint.textContent = 'Choose a name and a region, then join the arena.';
-    overlay.classList.remove('hidden'); overlay.classList.add('flex'); respawn.classList.add('hidden'); respawn.classList.remove('inline-flex');
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (socket) return;
+    nickname = name.value.trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20);
+    if (!nickname) { status.textContent = 'Enter a name using letters or numbers'; return; }
+    status.textContent = '';
+    name.disabled = region.disabled = form.querySelector('button')!.disabled = true;
+    game.showModal();
+    connection.textContent = 'Connecting…';
+    connect();
+    // Repeat the latest intent so a rate-limited packet cannot leave boost latched.
+    timer = window.setInterval(() => {
+      if (alive && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'turn', angle, boost: boosting }));
+    }, TICK_MS);
   });
-  output.querySelectorAll<HTMLButtonElement>('[data-direction]').forEach(button => button.addEventListener('click', () => send(button.dataset.direction!)));
-  respawn.addEventListener('click', () => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'respawn' })); });
-  return () => { disposed = true; if (retry) clearTimeout(retry); socket?.close(); document.removeEventListener('keydown', onKey); };
+  leave.onclick = exit;
+  game.oncancel = exit;
+  respawn.onclick = () => {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'respawn' }));
+  };
+  game.onkeydown = event => {
+    if (event.key === 'Escape') { event.preventDefault(); exit(); return; }
+    if (!alive) return;
+    const directions = new Map([['ArrowUp', -Math.PI / 2], ['w', -Math.PI / 2], ['ArrowDown', Math.PI / 2],
+      ['s', Math.PI / 2], ['ArrowLeft', Math.PI], ['a', Math.PI], ['ArrowRight', 0], ['d', 0]]);
+    const direction = directions.get(event.key);
+    if (direction !== undefined) { event.preventDefault(); angle = direction; }
+    if (event.code === 'Space' && event.target !== leave) { event.preventDefault(); boosting = true; }
+  };
+  game.onkeyup = event => { if (event.code === 'Space') boosting = false; };
+  canvas.onpointerdown = event => {
+    canvas.setPointerCapture(event.pointerId);
+    if (event.pointerType === 'mouse') { boosting = true; return; }
+    origin = { x: event.clientX, y: event.clientY, id: event.pointerId };
+    stick.hidden = false;
+    stick.style.left = origin.x + 'px';
+    stick.style.top = origin.y + 'px';
+    knob.style.transform = '';
+  };
+  canvas.onpointermove = event => {
+    if (event.pointerType !== 'mouse' && origin?.id !== event.pointerId) return;
+    const x = event.clientX - (origin?.x ?? canvas.clientWidth / 2);
+    const y = event.clientY - (origin?.y ?? canvas.clientHeight / 2);
+    const distance = Math.hypot(x, y);
+    if (distance < 4) return;
+    angle = Math.atan2(y, x);
+    const scale = Math.min(1, 34 / distance);
+    knob.style.transform = `translate(${x * scale}px, ${y * scale}px)`;
+  };
+  canvas.onlostpointercapture = event => {
+    if (event.pointerType === 'mouse') boosting = false;
+    if (origin?.id === event.pointerId) { origin = undefined; stick.hidden = true; }
+  };
+  boost.onpointerdown = event => { boost.setPointerCapture(event.pointerId); boosting = true; };
+  boost.onlostpointercapture = () => { boosting = false; };
+  window.addEventListener('blur', resetInput);
+  return () => { exit(); window.removeEventListener('blur', resetInput); };
 }
