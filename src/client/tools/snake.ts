@@ -6,42 +6,54 @@ import { effects, createRenderer } from './snake-render.ts';
 
 export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () => void {
   controls.innerHTML = `
-    <form id="snake-join" class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
-      <div class="min-w-0">
-        <label for="snake-name" class="mb-2 block font-fira text-[11px] font-bold uppercase tracking-[0.14em] text-[#aaa]">Player name</label>
-        <input id="snake-name" maxlength="20" autocomplete="nickname" placeholder="Enter your nickname" class="cyber-input min-w-0 text-base sm:text-sm" required>
+    <form id="snake-join">
+      <div class="snake-stage">
+        <h2><span>Multiplayer</span> Snake</h2>
+        <p>Gobble the dots. Grow big. Dodge snakes!</p>
+        <fieldset class="snake-look">
+          <legend class="sr-only">Snake style</legend>
+          <button type="button" aria-label="Previous style">‹</button>
+          <canvas id="snake-preview" width="720" height="240" aria-label="Style preview"></canvas>
+          <button type="button" aria-label="Next style">›</button>
+          <output aria-live="polite"><strong></strong><span></span></output>
+        </fieldset>
       </div>
-      <div class="min-w-0">
-        <label for="snake-region" class="mb-2 block font-fira text-[11px] font-bold uppercase tracking-[0.14em] text-[#aaa]">Arena region</label>
-        <select id="snake-region" class="cyber-select w-full text-base sm:text-sm"></select>
-      </div>
-      <fieldset class="snake-look sm:col-span-2">
-        <legend class="sr-only">Snake style</legend>
-        <button type="button" aria-label="Previous style">‹</button>
-        <canvas id="snake-preview" width="720" height="240" aria-label="Style preview"></canvas>
-        <button type="button" aria-label="Next style">›</button>
-        <output aria-live="polite"><strong></strong><span></span></output>
-      </fieldset>
-      <div class="flex flex-wrap gap-3 sm:col-span-2">
-        <button type="submit" class="group hero-cta-sm hero-cta-primary relative inline-flex h-11 items-center justify-center overflow-hidden px-6 text-xs font-black uppercase leading-none text-black transition-all duration-200 hover:scale-[1.03] disabled:pointer-events-none disabled:opacity-40 cursor-pointer">
-          <span class="relative z-10 tracking-[0.16em]">JOIN ARENA</span>
-          <span class="absolute inset-0 translate-y-full bg-white/20 transition-transform group-hover:translate-y-0"></span>
+      <div class="snake-ready">
+        <div class="snake-tips">
+          <div>
+            <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M5 22Q3 6 18 7H30M23 1L30 7L23 14"/><circle cx="6" cy="27" r="4"/></svg>
+            <b>Steer</b><span>Drag or point</span><kbd>← ↑ ↓ →</kbd>
+          </div>
+          <div>
+            <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M21 2L5 21H16L14 34L31 13H20Z" fill="currentColor"/></svg>
+            <b>Boost</b><span>Hold to speed up</span><kbd>Space</kbd>
+          </div>
+        </div>
+        <label for="snake-name">Player name</label>
+        <input id="snake-name" maxlength="20" autocomplete="nickname" placeholder="Pick a name or play as a guest">
+        <label for="snake-region">Arena region</label>
+        <select id="snake-region"></select>
+        <button type="submit" class="snake-play">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4Q5 1 8 3L21 11Q23 12 21 14L8 22Q5 24 5 20Z" fill="currentColor"/></svg>
+          Play
         </button>
+        <p id="snake-status" role="status"></p>
+        <details>
+          <summary>Power-ups &amp; tricks</summary>
+          <div>
+            ${POWERS.map(kind => {
+              const { name, icon, colour } = effects[kind];
+              const hint = { vision: 'See farther', shield: 'Stay safe', giant: 'Grow huge', magnet: 'Pull dots closer' }[kind];
+              return `<p style="color:${colour}"><svg viewBox="-18 -18 36 36" aria-hidden="true"><path d="${icon}" fill="none" stroke="currentColor" stroke-width="3"/></svg>${name} <span>${hint}</span></p>`;
+            }).join('')}
+            <p>Boost spends length. Glowing trails give 5× points!</p>
+            <p>Go off one edge and pop out the other side.</p>
+            <p>Playing with friends? Pick the same region.</p>
+          </div>
+        </details>
       </div>
     </form>`;
   output.innerHTML = `
-    <div id="snake-overlay" class="rounded-xl border border-cyan-400/30 bg-black/50 p-5 text-sm leading-relaxed text-gray-300">
-      <strong class="font-fira text-cyan-300">HOW TO PLAY</strong>
-      <p class="mt-2">Point, drag or use WASD / arrows to steer. Hold Boost, Space or the mouse button to trade length for speed.</p>
-      <p>Eat glowing orbs. Dodge other players and computer-controlled snakes. Edges wrap around.</p>
-      <p class="mt-2 text-cyan-200">Follow the cyan pointer on your head. Steer near a fallen snake’s glowing trail to pull in orbs worth 5× the points and growth.</p>
-      <div class="mt-3 flex flex-wrap gap-3">${POWERS.map(kind => {
-        const { name, icon, colour } = effects[kind];
-        return `<span class="flex items-center gap-1" style="color:${colour}"><svg width="20" height="20" viewBox="-18 -18 36 36" aria-hidden="true"><path d="${icon}" fill="none" stroke="currentColor" stroke-width="3"/></svg>${name}</span>`;
-      }).join('')}</div>
-      <p class="mt-3 text-xs text-gray-400">Choose the same region as friends. Each server instance hosts its own arena.</p>
-      <p id="snake-status" role="status" class="mt-2 text-yellow-300"></p>
-    </div>
     <dialog id="snake-game" aria-label="Multiplayer Snake">
       <div class="snake-viewport">
       <canvas id="snake-canvas" tabindex="0" aria-label="Snake arena"></canvas>
@@ -107,7 +119,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   } else {
     const option = document.createElement('option'); option.value = location.origin; option.textContent = 'Local / preview'; region.append(option);
   }
-  const status = output.querySelector<HTMLElement>('#snake-status')!;
+  const status = controls.querySelector<HTMLElement>('#snake-status')!;
   const canvas = output.querySelector<HTMLCanvasElement>('#snake-canvas')!;
   const render = createRenderer(canvas);
   const game = output.querySelector<HTMLDialogElement>('#snake-game')!;
@@ -250,7 +262,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (socket) return;
-    nickname = name.value.trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20);
+    nickname = (name.value.trim() || 'Guest' + Math.floor(1000 + Math.random() * 9000)).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 20);
     if (!nickname) { status.textContent = 'Enter a name using letters or numbers'; return; }
     status.textContent = '';
     name.disabled = region.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = true;

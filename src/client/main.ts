@@ -323,7 +323,7 @@ interface ToolMeta {
   icon: typeof Activity;
   keywords?: string[];
   presets: Array<{ label: string; value: string }>;
-  cliTemplate: (origin: string, visitorIp: string) => string;
+  cliTemplate?: (origin: string, visitorIp: string) => string;
 }
 
 const TOOLS: ToolMeta[] = [
@@ -331,7 +331,6 @@ const TOOLS: ToolMeta[] = [
     id: 'snake', category: 'games', name: 'Multiplayer Snake', shortName: 'Snake',
     desc: 'Join a live arena, collect food and compete with other snakes.',
     icon: Play, keywords: ['snake', 'game', 'multiplayer', 'arcade'], presets: [],
-    cliTemplate: () => '# Play Multiplayer Snake in your browser',
   },
   {
     id: 'myip',
@@ -9038,7 +9037,7 @@ function setPickerOpen(open: boolean): void {
 
 function setWorkspaceVisible(visible: boolean): void {
   document.getElementById('tool-workspace')?.classList.toggle('hidden', !visible);
-  document.getElementById('cli-section')?.classList.toggle('hidden', !visible);
+  document.getElementById('cli-section')?.classList.toggle('hidden', !visible || !TOOLS.find(t => t.id === activeTool)?.cliTemplate);
 }
 
 function clearActiveTool(): void {
@@ -9159,7 +9158,7 @@ function renderToolOptions(): void {
 
 function updateCliSnippet(tool: ToolMeta): void {
   const snippetEl = document.getElementById('cli-snippet')!;
-  snippetEl.textContent = tool.cliTemplate(window.location.origin, visitorIp);
+  snippetEl.textContent = tool.cliTemplate?.(window.location.origin, visitorIp) ?? '';
 }
 
 function selectTool(id: ToolId, updateHash = false, initialTab?: string): void {

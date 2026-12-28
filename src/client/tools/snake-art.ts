@@ -36,8 +36,8 @@ export function segment(ctx: CanvasRenderingContext2D, suit: Suit, wave: number,
   }
 }
 
-// Keep hats upright through a turn. Eyes track the actual heading.
-export function face(ctx: CanvasRenderingContext2D, suit: Suit, angle: number, shield: boolean) {
+// In face space the snout points down and the hat sits over the neck.
+export function face(ctx: CanvasRenderingContext2D, suit: Suit, now: number, shield: boolean) {
   const { gear, accent: a } = suit;
   const c = shield ? '#b9dbf8' : suit.colour;
   function paint(d: string, fill: string, edge = ink) {
@@ -51,7 +51,13 @@ export function face(ctx: CanvasRenderingContext2D, suit: Suit, angle: number, s
   const cap = 'M-14 -6Q-13 -21 0 -21Q13 -21 14 -6Z';
   const brim = 'M-17 -9Q0 -6 17 -9L15 -5H-15Z';
   const jewel = 'M0 -18L4 -14L0 -10L-4 -14Z';
-  dot(0,0,14.4,ink); dot(0,0,13,c);
+  // The open rear edge blends into the trail instead of outlining a separate disc.
+  const skin = ctx.createLinearGradient(-14,0,14,0);
+  skin.addColorStop(0,ink); skin.addColorStop(.15,c); skin.addColorStop(.5,shield ? white : c);
+  skin.addColorStop(.85,c); skin.addColorStop(1,ink);
+  ctx.fillStyle = skin;
+  ctx.fill(path('M-12 -9C-15 0 -16 14 0 14C16 14 15 0 12 -9Z'));
+  paint('M-10 -5Q0 -10 10 -5Q0 -7 -10 -5','#ffffff99','');
   paint('M-12 2Q0 16 12 2Q1 23 -12 2','#17143538','');
   switch (gear) {
     case 'space': case 'dive': case 'race':
@@ -108,9 +114,15 @@ export function face(ctx: CanvasRenderingContext2D, suit: Suit, angle: number, s
     case 'cream': paint('M-13 -7Q-17 -14 -9 -16Q-10 -22 2 -25Q2 -20 9 -16Q17 -14 13 -7Z',a); dot(0,-24,4,'#ff4960'); break;
     case 'dj': paint('M-16 0C-16 -25 16 -25 16 0H13C13 -19 -13 -19 -13 0Z',a); dot(-13,1,5,a); dot(13,1,5,a); break;
   }
-  for (const x of [-5,5]) {
-    const u = x + 1.2*Math.cos(angle), v = 1 + 1.2*Math.sin(angle);
-    dot(x,1,4.7,ink); dot(x,1,4,white); dot(u,v,2.7,ink); dot(u-.8,v-1,1,white);
+  const blink = Math.max(.1, Math.min(1, Math.abs(now % 3600 - 3300) / 85));
+  ctx.save();
+  ctx.scale(1,blink);
+  for (const x of [-5.5,5.5]) {
+    dot(x,0,5.3,ink); dot(x,0,4.6,white);
+    dot(x*.92,1,3.2,ink); dot(x*.92-1,.1,1.3,white);
   }
-  paint('M-3 7Q0 9 3 7Q0 12 -3 7',ink,'');
+  ctx.restore();
+  for (const x of [-9,9]) dot(x,6,1.7,'#ff7388');
+  paint('M-5 6Q0 8 5 6C4 14 -4 14 -5 6Z',ink,'');
+  paint('M-2.7 10Q0 7 2.7 10Q0 13 -2.7 10','#ff7388','');
 }
