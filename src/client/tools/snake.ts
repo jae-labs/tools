@@ -6,6 +6,7 @@ import { BACKGROUNDS, DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } 
 import { effects, createRenderer } from './snake-render.ts';
 
 const BG_STORAGE_KEY = 'snakey-bg';
+const BEST_STORAGE_KEY = 'snakey-best';
 const DOUBLE_TAP_MS = 340;
 const PROBE_TIMEOUT_MS = 3500;
 const CONNECT_TIMEOUT_MS = 5000;
@@ -32,6 +33,23 @@ function readSavedBackground(): BackgroundId {
 function saveBackground(id: BackgroundId) {
   try {
     localStorage.setItem(BG_STORAGE_KEY, id);
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+function readBestScore(): number {
+  try {
+    const raw = Number(localStorage.getItem(BEST_STORAGE_KEY));
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBestScore(score: number) {
+  try {
+    localStorage.setItem(BEST_STORAGE_KEY, String(Math.max(0, Math.floor(score))));
   } catch {
     // Ignore storage quota or privacy-mode errors.
   }
@@ -75,6 +93,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       <div class="snake-stage">
         <h2>Snakey</h2>
         <p>Gobble the dots. Grow big. Dodge snakes!</p>
+        <div id="snake-lobby-best" class="snake-best-pill" hidden></div>
         <fieldset class="snake-look">
           <legend class="sr-only">Snake style</legend>
           <button type="button" aria-label="Previous style">‹</button>
@@ -115,7 +134,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
           <span class="snake-server-btn-ping"></span>
           <span class="snake-server-chevron" aria-hidden="true">▾</span>
         </button>
-        <button type="submit" class="snake-play">
+        <button type="submit" class="snake-play snake-btn snake-btn-gold">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4Q5 1 8 3L21 11Q23 12 21 14L8 22Q5 24 5 20Z" fill="currentColor"/></svg>
           Play
         </button>
@@ -156,29 +175,54 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
       <div class="snake-viewport">
       <canvas id="snake-canvas" tabindex="0" aria-label="Snakey arena"></canvas>
       <div class="snake-hud">
-        <button id="snake-leave" class="hero-cta-sm hero-cta-danger h-11 cursor-pointer px-4 font-bold text-white">LEAVE ARENA</button>
+        <button type="button" id="snake-leave" class="snake-btn snake-btn-berry snake-btn-sm">LEAVE ARENA</button>
         <div id="snake-stats"></div>
         <div id="snake-effects"></div>
         <span id="snake-connection" role="status"></span>
       </div>
       <aside class="snake-ranking">
-        <strong class="text-yellow-300">LEADERBOARD</strong>
-        <span id="snake-count" class="block text-gray-400"></span>
+        <strong>LEADERBOARD</strong>
+        <span id="snake-count" class="block"></span>
         <ol id="snake-leaderboard" class="mt-1"></ol>
       </aside>
       <div id="snake-stick" hidden><span></span></div>
-      <div id="snake-end" hidden>
-        <strong class="text-2xl uppercase tracking-widest">Game over</strong>
-        <p id="snake-result"></p>
-        <button id="snake-respawn" class="hero-cta-sm hero-cta-primary h-11 cursor-pointer px-6 font-black text-black">PLAY AGAIN</button>
+      <div id="snake-end" hidden role="dialog" aria-labelledby="snake-end-headline">
+        <div class="snake-end-card">
+          <span class="snake-end-eyebrow">Game over</span>
+          <span id="snake-end-ribbon" class="snake-end-ribbon" hidden></span>
+          <strong id="snake-end-headline" class="snake-end-headline">Nice run!</strong>
+          <div class="snake-score-hero">
+            <span class="snake-score-label">Final score</span>
+            <p id="snake-result" class="snake-score-value">0</p>
+          </div>
+          <div class="snake-end-stats">
+            <div id="snake-end-best-chip" class="snake-end-chip snake-chip-best">
+              <span>Best</span>
+              <strong id="snake-end-best">0</strong>
+            </div>
+            <div class="snake-end-chip snake-chip-rank">
+              <span>Rank</span>
+              <strong id="snake-end-rank">—</strong>
+            </div>
+            <div class="snake-end-chip snake-chip-length">
+              <span>Length</span>
+              <strong id="snake-end-length">0</strong>
+            </div>
+          </div>
+          <p id="snake-end-motivation" class="snake-end-motivation"></p>
+          <button type="button" id="snake-respawn" class="snake-btn snake-btn-gold snake-end-cta">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4Q5 1 8 3L21 11Q23 12 21 14L8 22Q5 24 5 20Z" fill="currentColor"/></svg>
+            PLAY AGAIN
+          </button>
+        </div>
       </div>
       <div id="snake-disconnect" hidden role="alertdialog" aria-labelledby="snake-disconnect-title">
         <div class="snake-disconnect-card">
           <strong id="snake-disconnect-title">Disconnected</strong>
-          <p id="snake-disconnect-msg">Check your signal and retry, or continue offline.</p>
+          <p id="snake-disconnect-msg">Check your signal, then try reconnecting or continue offline.</p>
           <div class="snake-disconnect-actions">
-            <button type="button" id="snake-retry" class="hero-cta-sm hero-cta-primary h-11 cursor-pointer px-5 font-black text-black">RETRY</button>
-            <button type="button" id="snake-offline" class="hero-cta-sm h-11 cursor-pointer px-5 font-bold text-white snake-offline-btn">CONTINUE OFFLINE</button>
+            <button type="button" id="snake-retry" class="snake-btn snake-btn-gold">RETRY</button>
+            <button type="button" id="snake-offline" class="snake-btn snake-btn-mint">CONTINUE OFFLINE</button>
           </div>
         </div>
       </div>
@@ -457,8 +501,17 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   });
   const stats = output.querySelector<HTMLElement>('#snake-stats')!;
   const connection = output.querySelector<HTMLElement>('#snake-connection')!;
+  const lobbyBest = controls.querySelector<HTMLElement>('#snake-lobby-best')!;
   const end = output.querySelector<HTMLElement>('#snake-end')!;
+  const endCard = end.querySelector<HTMLElement>('.snake-end-card')!;
+  const endRibbon = output.querySelector<HTMLElement>('#snake-end-ribbon')!;
+  const endHeadline = output.querySelector<HTMLElement>('#snake-end-headline')!;
   const result = output.querySelector<HTMLElement>('#snake-result')!;
+  const endBestChip = output.querySelector<HTMLElement>('#snake-end-best-chip')!;
+  const endBest = output.querySelector<HTMLElement>('#snake-end-best')!;
+  const endRank = output.querySelector<HTMLElement>('#snake-end-rank')!;
+  const endLength = output.querySelector<HTMLElement>('#snake-end-length')!;
+  const endMotivation = output.querySelector<HTMLElement>('#snake-end-motivation')!;
   const respawn = output.querySelector<HTMLButtonElement>('#snake-respawn')!;
   const disconnectEl = output.querySelector<HTMLElement>('#snake-disconnect')!;
   const disconnectTitle = output.querySelector<HTMLElement>('#snake-disconnect-title')!;
@@ -473,6 +526,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   let playerId = '', nickname = '', lastRanking = '';
   let timer = 0, offlineTimer = 0, connectTimeout = 0, angle = 0;
   let alive = false, boosting = false;
+  let bestScore = readBestScore();
+  let runRank = 0, runTotal = 0, runLength = 0, bestRankInRun = Infinity;
+  let celebratedDeath = false;
   let playMode: 'idle' | 'connecting' | 'online' | 'offline' | 'disconnected' = 'idle';
   let hasJoinedOnline = false;
   let lastOnlinePlayer: Snake | null = null;
@@ -482,6 +538,62 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
   let lastTapTime = 0;
   const secondaryPointers = new Set<number>();
   let origin: { x: number; y: number; id: number } | undefined;
+
+  function renderLobbyBest() {
+    if (bestScore > 0) {
+      lobbyBest.textContent = `BEST · ${bestScore}`;
+      lobbyBest.hidden = false;
+    } else {
+      lobbyBest.hidden = true;
+    }
+  }
+  renderLobbyBest();
+
+  function renderGameOverCelebration(me: Snake) {
+    const prevBest = bestScore;
+    const isNewBest = me.score > prevBest && me.score > 0;
+    if (isNewBest) {
+      bestScore = me.score;
+      saveBestScore(bestScore);
+      renderLobbyBest();
+    }
+    result.textContent = String(me.score);
+    endBest.textContent = String(bestScore);
+    endRank.textContent = runRank > 0 ? `#${runRank} / ${runTotal}` : '—';
+    endLength.textContent = String(runLength || me.length || me.body.length);
+    endCard.classList.toggle('is-record', isNewBest);
+    endBestChip.classList.toggle('is-record', isNewBest);
+
+    if (isNewBest) {
+      endRibbon.textContent = 'NEW HIGH SCORE!';
+      endRibbon.hidden = false;
+      endHeadline.textContent = 'AWESOME!';
+      endMotivation.textContent = prevBest > 0
+        ? `You beat your old record of ${prevBest}!`
+        : 'Your first high score is on the board — keep climbing!';
+    } else if (bestRankInRun === 1 && me.score > 0) {
+      endRibbon.textContent = 'ARENA #1!';
+      endRibbon.hidden = false;
+      endHeadline.textContent = 'TOP SNAKE!';
+      endMotivation.textContent = 'You claimed #1 in the arena — ready for a rematch?';
+    } else if (bestScore > 0 && me.score > 0 && me.score >= Math.ceil(bestScore * 0.75)) {
+      endRibbon.hidden = true;
+      endHeadline.textContent = 'SO CLOSE!';
+      endMotivation.textContent = `Only ${bestScore - me.score} more to beat your best of ${bestScore}!`;
+    } else if (me.score >= 40) {
+      endRibbon.hidden = true;
+      endHeadline.textContent = 'GREAT RUN!';
+      endMotivation.textContent = bestScore > me.score
+        ? `Can you beat your best of ${bestScore} next round?`
+        : 'Jump back in and grow even bigger!';
+    } else {
+      endRibbon.hidden = true;
+      endHeadline.textContent = 'NICE TRY!';
+      endMotivation.textContent = bestScore > me.score
+        ? `Your best is ${bestScore} — one more round to beat it!`
+        : 'Gobble those glowing trails and climb the board!';
+    }
+  }
 
   function setConnectionBadge(state: 'idle' | 'connecting' | 'retrying' | 'online' | 'offline' | 'disconnected') {
     connection.classList.remove('is-online', 'is-offline', 'is-disconnected');
@@ -521,16 +633,36 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
         body: me.body.map(([x, y]) => [x, y] as [number, number]),
       };
     }
+    const ranked = state.players.filter(p => p.alive).sort((a, b) => b.score - a.score);
     if (alive !== me.alive) {
       resetInput();
       angle = me.angle;
       alive = me.alive;
-      if (alive) canvas.focus();
+      if (alive) {
+        runRank = 0;
+        runTotal = 0;
+        runLength = 0;
+        bestRankInRun = Infinity;
+        celebratedDeath = false;
+        canvas.focus();
+      }
     }
-    end.hidden = alive || !disconnectEl.hidden;
-    if (!alive) result.textContent = `Score · ${me.score}`;
+    if (me.alive) {
+      runRank = ranked.indexOf(me) + 1;
+      runTotal = ranked.length;
+      runLength = me.length ?? me.body.length;
+      if (runRank > 0 && runRank < bestRankInRun) bestRankInRun = runRank;
+      end.hidden = true;
+    } else if (disconnectEl.hidden) {
+      if (!celebratedDeath) {
+        celebratedDeath = true;
+        renderGameOverCelebration(me);
+      }
+      end.hidden = false;
+    } else {
+      end.hidden = true;
+    }
     if (origin) stick.classList.toggle('boosting', Boolean(me.boosting || boosting));
-    const ranked = state.players.filter(p => p.alive).sort((a, b) => b.score - a.score);
     const humans = state.players.filter(p => !p.bot).length;
     const bots = state.players.length - humans;
     stats.textContent = alive ? `Score ${me.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}\nLength ${me.length ?? me.body.length}` : `Score ${me.score}`;
@@ -571,16 +703,16 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     retryBtn.disabled = false;
     retryBtn.textContent = 'RETRY';
     if (isRetry) {
-      disconnectTitle.textContent = 'Still disconnected';
-      disconnectMsg.textContent = 'Server is still down. Check your signal, retry again, or play offline.';
+      disconnectTitle.textContent = 'Still Disconnected';
+      disconnectMsg.textContent = 'The server is still unreachable. Check your signal and try again, or play offline.';
       offlineBtn.textContent = 'PLAY OFFLINE';
     } else if (hasJoinedOnline) {
       disconnectTitle.textContent = 'Disconnected';
-      disconnectMsg.textContent = 'Check your signal. Retry connecting or continue offline.';
+      disconnectMsg.textContent = 'Check your signal, then try reconnecting or continue offline.';
       offlineBtn.textContent = 'CONTINUE OFFLINE';
     } else {
       disconnectTitle.textContent = 'Disconnected';
-      disconnectMsg.textContent = 'Could not reach the server. Check your signal, retry, or play offline.';
+      disconnectMsg.textContent = 'Could not reach the server. Check your signal and try again, or play offline.';
       offlineBtn.textContent = 'PLAY OFFLINE';
     }
     disconnectEl.hidden = false;
@@ -599,6 +731,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     playMode = 'offline';
     disconnectEl.hidden = true;
     end.hidden = true;
+    celebratedDeath = false;
     trails.clear();
     lastRanking = '';
     setConnectionBadge('offline');
@@ -635,6 +768,9 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     playMode = 'idle';
     nickname = playerId = lastRanking = '';
     alive = false;
+    runRank = runTotal = runLength = 0;
+    bestRankInRun = Infinity;
+    celebratedDeath = false;
     resetInput();
     trails.clear();
     render.stop();
@@ -645,6 +781,7 @@ export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () =
     board.replaceChildren();
     for (const { badge } of badges) badge.textContent = '';
     setConnectionBadge('idle');
+    renderLobbyBest();
     stats.textContent = count.textContent = '';
     retryBtn.disabled = false;
     retryBtn.textContent = 'RETRY';
