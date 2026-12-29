@@ -21,9 +21,7 @@
   },
   "dependencies": {
     "@fontsource-variable/fira-code": "^6.0.0",
-    "@fontsource-variable/fredoka": "^6.0.0",
     "@fontsource-variable/inter": "^6.0.0",
-    "@fontsource/lilita-one": "^6.0.0",
     "@prisma/composer": "^0.40.0",
     "@prisma/composer-prisma-cloud": "^0.40.0",
     "bcryptjs": "^3.0.3",

@@ -57,6 +57,10 @@ public/                             static assets
 .github/renovate.json              Daily npm and GitHub Actions updates via Renovate
 ```
 
+## Existing Snakey data
+
+Snakey now runs in [Games](https://games.justanother.engineer). The former Tools Snakey databases remain provisioned to preserve existing leaderboard data; scores are not automatically copied to Games.
+
 ## Local checks
 
 Run `make ci` to install locked dependencies, lint, type-check, test and build. After installation, use `make lint`, `make test` or `make build` individually. Run `npm run test:browser` separately for browser coverage.
