@@ -1,4 +1,3 @@
-import { mountSnakeTool } from './tools/snake.ts';
 import './styles/main.css';
 import L from 'leaflet';
 import {
@@ -23,7 +22,6 @@ import {
   FileText,
   Fingerprint,
   Gauge,
-  Gamepad2,
   Globe,
   Hash,
   KeyRound,
@@ -279,8 +277,7 @@ type ToolId =
   | 'hash'
   | 'color'
   | 'image'
-  | 'api'
-  | 'snake';
+  | 'api';
 
 const TOOL_HASH_ALIASES: Record<string, { tool: ToolId; tab?: string }> = {
   geo: { tool: 'myip', tab: 'geo' },
@@ -294,10 +291,9 @@ const TOOL_HASH_ALIASES: Record<string, { tool: ToolId; tab?: string }> = {
   swagger: { tool: 'api' },
   endpoints: { tool: 'api' },
   docs: { tool: 'api' },
-  snakey: { tool: 'snake' },
 };
 
-type ToolCategoryId = 'network' | 'dns-security' | 'calculators' | 'datetime' | 'dev' | 'games';
+type ToolCategoryId = 'network' | 'dns-security' | 'calculators' | 'datetime' | 'dev';
 
 interface ToolCategoryMeta {
   id: ToolCategoryId;
@@ -312,7 +308,6 @@ const TOOL_CATEGORIES: ToolCategoryMeta[] = [
   { id: 'calculators', label: 'Calculators', shortLabel: 'Calc', icon: Calculator },
   { id: 'datetime', label: 'Date & Time', shortLabel: 'Time', icon: CalendarClock },
   { id: 'dev', label: 'Dev & Text', shortLabel: 'Dev', icon: CodeXml },
-  { id: 'games', label: 'Games', shortLabel: 'Games', icon: Gamepad2 },
 ];
 
 interface ToolMeta {
@@ -328,11 +323,6 @@ interface ToolMeta {
 }
 
 const TOOLS: ToolMeta[] = [
-  {
-    id: 'snake', category: 'games', name: 'Snakey', shortName: 'Snakey',
-    desc: 'Join a live arena, collect food and compete with other snakes.',
-    icon: Play, keywords: ['snakey', 'snake', 'game', 'multiplayer', 'arcade'], presets: [],
-  },
   {
     id: 'myip',
     category: 'network',
@@ -9385,9 +9375,6 @@ function selectTool(id: ToolId, updateHash = false, initialTab?: string): void {
       break;
     case 'image':
       activeToolCleanup = mountImageTool(controlsEl, outputEl);
-      break;
-    case 'snake':
-      activeToolCleanup = mountSnakeTool(controlsEl, outputEl);
       break;
     case 'api':
       activeToolCleanup = mountApiExplorerTool(controlsEl, outputEl);

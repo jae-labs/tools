@@ -14,6 +14,7 @@ const REGION_APP_NAMES: Record<string, string> = {
 const appName = REGION_APP_NAMES[process.env.PRISMA_REGION ?? 'eu-central-1'] ?? 'jae-tools';
 
 export default appRoot(appName, ({ provision }) => {
+  // Keep the former Snakey database provisioned to preserve its existing scores.
   const db = provision(rawPostgres({ name: 'snakedb' }));
   const web = provision(toolsweb, { deps: { db } });
   provision(publicUrl({

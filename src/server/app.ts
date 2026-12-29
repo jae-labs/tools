@@ -63,7 +63,6 @@ import {
 import { performSmtpProbe } from './tools/smtp.ts';
 import { performTlsInspect } from './tools/tls.ts';
 import { performWhoisLookup } from './tools/whois.ts';
-import type { SnakeLeaderboardEntry } from './games/snake-scores.ts';
 
 export interface StaticAssetResult {
   body: BodyInit | null;
@@ -76,9 +75,6 @@ export interface AppOptions {
   serveStatic?: (pathname: string, method: string) => Promise<StaticAssetResult | null>;
   fetchImpl?: typeof fetch;
   webhookStore?: WebhookStore;
-  getSnakeStatus?: () => { players: number; bots: number; capacity: number };
-  getSnakeLeaderboard?: (limit: number) => Promise<SnakeLeaderboardEntry[]>;
-  now?: () => number;
 }
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -192,14 +188,10 @@ const HOOK_CORS_HEADERS = {
   'Access-Control-Max-Age': '86400',
 };
 
-const SNAKE_STATUS_CACHE_TTL_MS = 1000;
-
 export function createApp(options: AppOptions = {}) {
   const fetchFn = options.fetchImpl ?? fetch;
   const lookupGeo = options.lookupGeo ?? createGeoLookup({ fetchImpl: fetchFn });
   const webhookStore = options.webhookStore ?? new WebhookStore();
-  const nowFn = options.now ?? Date.now;
-  const snakeStatusCache = new Map<string, { body: string; expiresAt: number }>();
 
   return {
     async fetch(
@@ -444,66 +436,12 @@ export function createApp(options: AppOptions = {}) {
             pathname === '/api/download' ||
             pathname === '/api/upload' ||
             pathname === '/api/node' ||
-            pathname === '/api/nodes' ||
-            pathname === '/api/snake/status' ||
-            pathname === '/api/snake/leaderboard')
+            pathname === '/api/nodes')
         ) {
           return new Response(null, {
             status: 204,
             headers: { ...regionCorsHeaders, 'Access-Control-Max-Age': '86400' },
           });
-        }
-
-        if (pathname === '/api/snake/status') {
-          if (request.method !== 'GET') {
-            return new Response(null, {
-              status: 405,
-              headers: { Allow: 'GET, OPTIONS', ...regionCorsHeaders, ...SECURITY_HEADERS },
-            });
-          }
-          const now = nowFn();
-          const cached = snakeStatusCache.get(currentRegion);
-          const body = cached && now < cached.expiresAt
-            ? cached.body
-            : (() => {
-              const stats = options.getSnakeStatus?.() ?? { players: 0, bots: 0, capacity: 128 };
-              const nextBody = JSON.stringify({ region: currentRegion, ...stats, ts: now });
-              snakeStatusCache.set(currentRegion, { body: nextBody, expiresAt: now + SNAKE_STATUS_CACHE_TTL_MS });
-              return nextBody;
-            })();
-          return new Response(body, {
-            status: 200,
-            headers: {
-              'Content-Type': 'application/json; charset=utf-8',
-              ...JSON_HEADERS,
-              ...regionCorsHeaders,
-            },
-          });
-        }
-
-        if (pathname === '/api/snake/leaderboard') {
-          if (request.method !== 'GET') {
-            return new Response(null, {
-              status: 405,
-              headers: { Allow: 'GET, OPTIONS', ...regionCorsHeaders, ...SECURITY_HEADERS },
-            });
-          }
-          const rawLimit = Number(url.searchParams.get('limit') ?? '10');
-          const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(25, Math.floor(rawLimit))) : 10;
-          const now = nowFn();
-          try {
-            const entries = (await options.getSnakeLeaderboard?.(limit)) ?? [];
-            return Response.json(
-              { region: currentRegion, entries, ts: now },
-              { headers: { ...JSON_HEADERS, ...regionCorsHeaders } },
-            );
-          } catch (error) {
-            console.error('Failed to read Snakey leaderboard', error);
-            return Response.json(
-              { region: currentRegion, entries: [], unavailable: true, ts: now },
-              { status: 503, headers: { ...JSON_HEADERS, ...regionCorsHeaders } },
-            );
-          }
         }
 
         if (pathname === '/api/node') {

@@ -35,6 +35,13 @@ describe('local server response contracts', () => {
     expect(outboundFetch).not.toHaveBeenCalled();
   });
 
+  it('does not expose Snakey routes after the move to Games', async () => {
+    const { request } = offlineApp();
+    for (const path of ['/api/snake/status', '/api/snake/leaderboard']) {
+      expect((await request(path)).status).toBe(404);
+    }
+  });
+
   it('rejects unsupported methods before serving static assets or local JSON', async () => {
     const { request, outboundFetch, lookupGeo, serveStatic } = offlineApp();
     const [staticResult, apiResult] = await Promise.all([
