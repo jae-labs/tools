@@ -17,7 +17,7 @@ jobs:
   deploy:
     if: ${{ !contains(github.event.head_commit.message, '[skip deploy]') }}
     name: Deploy
-    uses: jae-labs/.github/.github/workflows/reusable-cd-prisma.yml@790f0930c788b3a14a6e251bc76a21da6d749592 # main
+    uses: jae-labs/.github/.github/workflows/reusable-cd-prisma.yml@ab8cf3f606b19477a4c748eb94724ed561262a90 # main
     permissions:
       contents: read
     with:
