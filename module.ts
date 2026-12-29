@@ -1,5 +1,5 @@
 import { appRoot } from '@prisma/composer';
-import { publicUrl, rawPostgres } from '@prisma/composer-prisma-cloud';
+import { publicUrl } from '@prisma/composer-prisma-cloud';
 import toolsweb from './service.ts';
 
 const REGION_APP_NAMES: Record<string, string> = {
@@ -14,9 +14,7 @@ const REGION_APP_NAMES: Record<string, string> = {
 const appName = REGION_APP_NAMES[process.env.PRISMA_REGION ?? 'eu-central-1'] ?? 'jae-tools';
 
 export default appRoot(appName, ({ provision }) => {
-  // Keep the former Snakey database provisioned to preserve its existing scores.
-  const db = provision(rawPostgres({ name: 'snakedb' }));
-  const web = provision(toolsweb, { deps: { db } });
+  const web = provision(toolsweb);
   provision(publicUrl({
     id: 'weburl',
     url: publicUrl.prismaBuild(),

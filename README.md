@@ -52,14 +52,7 @@ module.ts                           Prisma Composer root module
 service.ts                          Prisma Compute service definition
 prisma.config.ts                    Prisma CLI and target configuration
 public/                             static assets
-.github/workflows/ci.yml            Quality checks on main pushes and pull requests
-.github/workflows/prisma-deploy.yml CI checks and Prisma Compute deployment
-.github/renovate.json              Daily npm and GitHub Actions updates via Renovate
 ```
-
-## Existing Snakey data
-
-Snakey now runs in [Games](https://games.justanother.engineer). The former Tools Snakey databases remain provisioned to preserve existing leaderboard data; scores are not automatically copied to Games.
 
 ## Local checks
 
